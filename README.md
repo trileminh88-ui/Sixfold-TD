@@ -1,6 +1,6 @@
-# Element TD (bản web)
+# Sixfold TD
 
-Dự án làm lại Element TD (custom map Warcraft 3) thành game web: giữ cơ chế gốc, chỉnh chỉ số cho cân bằng hơn.
+Game thủ thành trên web với 6 nguyên tố, dựa trên cơ chế của custom map Element TD (Warcraft 3), chỉnh chỉ số cho cân bằng hơn.
 
 Hiện repo có **bộ mô phỏng cân bằng**. Kế hoạch: [docs/PLAN.md](docs/PLAN.md).
 

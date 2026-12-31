@@ -1,4 +1,4 @@
-# Kế hoạch (31/12/2026)
+# Sixfold TD: kế hoạch (31/12/2026)
 
 ## Tóm tắt
 Bước tiếp theo là **bản chơi thử**, chưa cân bằng tiếp. Mô phỏng hiện chưa có đường đi, vị trí trụ, tầm bắn và sát thương kỹ năng thật.
@@ -8,6 +8,7 @@ Bước tiếp theo là **bản chơi thử**, chưa cân bằng tiếp. Mô ph�
 - Luật game tách khỏi phần vẽ, để cùng một mã chạy trong trình duyệt và chạy mô phỏng.
 - Chỉ số nằm trong file riêng.
 - Dùng hình khối tạm; hình ảnh và âm thanh do chủ dự án làm.
+- Quyết định thiết kế game được chủ dự án duyệt trước khi làm.
 
 ## Giai đoạn
 
@@ -23,5 +24,5 @@ Bước tiếp theo là **bản chơi thử**, chưa cân bằng tiếp. Mô ph�
 Chơi nhiều người, bảng xếp hạng, tài khoản.
 
 ## Rủi ro
-- "Element TD" trùng tên game thương mại: đặt tên khác trước khi công bố.
+- Tên đã chọn: Sixfold TD (mới tra nhanh, chưa kiểm tra nhãn hiệu).
 - Phạm vi trụ lớn: không làm trụ ba trước khi lõi chơi ổn.
