@@ -1,0 +1,5 @@
+sim/data.json
+*.w3x
+*.mpq
+__pycache__/
+node_modules/
