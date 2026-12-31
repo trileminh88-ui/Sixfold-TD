@@ -2,7 +2,7 @@
 
 Dự án làm lại Element TD (custom map Warcraft 3) thành game web: giữ cơ chế gốc, chỉnh chỉ số cho cân bằng hơn.
 
-Hiện repo có **bộ mô phỏng cân bằng**. Game web chưa bắt đầu.
+Hiện repo có **bộ mô phỏng cân bằng**. Kế hoạch: [docs/PLAN.md](docs/PLAN.md).
 
 ## Chạy mô phỏng
 
@@ -37,5 +37,4 @@ Dùng để so các bộ số với nhau, không để dự đoán ván chơi th
 
 ## Việc tiếp theo
 
-- [ ] Vòng 3: thu hẹp khoảng cách đội 4–6 nguyên tố với đội 2–3, giảm vai trò Arrow Tower, giảm máu wave 56
-- [ ] Bản chơi thử trên web (1 map, trụ nguyên tố, vài chục wave)
+Xem [docs/PLAN.md](docs/PLAN.md). Đang làm giai đoạn 1.
