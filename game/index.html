@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sixfold TD</title>
+<meta name="claude:search" content="Sixfold TD is a tower defense game prototype with six elements. Players pick elements, build and upgrade towers along a winding path and survive twenty waves. Vietnamese interface.">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<main id="app">
+  <header id="hud">
+    <div><small>Wave</small><b id="h-wave"></b></div>
+    <div><small>Mạng</small><b id="h-lives"></b></div>
+    <div><small>Vàng</small><b id="h-gold"></b></div>
+    <div><small>Lãi/wave</small><b id="h-rate"></b></div>
+  </header>
+  <div id="board"><canvas id="c" aria-label="Bản đồ"></canvas></div>
+  <section id="panel" aria-live="polite"></section>
+</main>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

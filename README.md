@@ -2,7 +2,17 @@
 
 Game thủ thành trên web với 6 nguyên tố, dựa trên cơ chế của custom map Element TD (Warcraft 3), chỉnh chỉ số cho cân bằng hơn.
 
-Hiện repo có **bộ mô phỏng cân bằng**. Kế hoạch: [docs/PLAN.md](docs/PLAN.md).
+Repo có **bản chơi đơn** (`game/`) và **bộ mô phỏng cân bằng** (`sim/`). Kế hoạch: [docs/PLAN.md](docs/PLAN.md).
+
+## Chạy game
+
+```bash
+cd game
+npm install
+npm run dev        # chơi trên trình duyệt
+npm run build      # đóng gói ra game/dist
+npm run playtest   # máy chơi thử
+```
 
 ## Chạy mô phỏng
 

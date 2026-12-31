@@ -3,3 +3,5 @@ sim/data.json
 *.mpq
 __pycache__/
 node_modules/
+game/node_modules/
+game/dist/
