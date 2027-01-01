@@ -134,7 +134,7 @@ const grow = (base: number, factor: number, times: number) => { for (let i = 0; 
 export const totalWaves = (g: Game) => g.waves.length;
 export function creepHp(g: Game, wave = g.wave) {
   const len = LENGTHS[g.config.length];
-  return Math.round(grow(len.baseHp, len.hpGrowth, wave - 1) * DIFFICULTY[g.config.difficulty].hp * (wave <= RULES.pickEvery ? RULES.earlyHp : 1)
+  return Math.round(grow(len.baseHp, len.hpGrowth, wave - 1) * DIFFICULTY[g.config.difficulty].hp * (RULES.earlyHp[wave - 1] ?? 1)
     * (g.config.randomElements && g.config.difficulty === 'hard' && wave > RULES.pickEvery ? RULES.randomHardHp : 1));
 }
 export const bounty = (g: Game, wave = g.wave) => Math.floor(grow(1, LENGTHS[g.config.length].bountyGrowth, wave - 1));

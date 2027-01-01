@@ -73,8 +73,8 @@ function buildHtml(g: E.Game): string {
     const cost = upgradePrice('', id);
     return `<button data-tower="${id}" aria-pressed="${armed === id}" ${g.gold < cost ? 'disabled' : ''}>${dots(id)}${towerName(id)} ${cost}</button>`;
   }).join('')}</div>`;
-  if (armed) html += `<p><b>${towerName(armed)}</b>: ${TOWERS[armed].desc?.[lang] ?? ''} ${T('Giữ và kéo trên bản đồ, thả để xây.', 'Press and drag on the map, release to build.')}</p>`;
-  else if (!g.waiting.length) html += `<p>${T('Kéo trụ lên bản đồ để xây. Chạm trụ đã xây để nâng cấp.', 'Drag a tower onto the map. Tap a built tower to upgrade it.')}${g.lastInterest ? ` ${T('Lãi vừa nhận', 'Interest received')}: ${g.lastInterest}.` : ''}</p>`;
+  if (armed) html += `<p><b>${towerName(armed)}</b>: ${TOWERS[armed].desc?.[lang] ?? ''} ${T('Chạm ô để xây, xây liên tiếp được. Chạm lại tên trụ để thôi.', 'Tap cells to build, one after another. Tap the tower name again to stop.')}</p>`;
+  else if (!g.waiting.length) html += `<p>${T('Chọn trụ rồi chạm ô để xây. Chạm trụ đã xây để nâng cấp.', 'Pick a tower, then tap a cell. Tap a built tower to upgrade it.')}${g.lastInterest ? ` ${T('Lãi vừa nhận', 'Interest received')}: ${g.lastInterest}.` : ''}</p>`;
   return html;
 }
 
@@ -111,7 +111,11 @@ function panelHtml(): string {
     g.wave < E.totalWaves(g) ? `${T('Đợt sau', 'Next')}: ${waveText(g, g.wave + 1)}.` : '',
   ].filter(Boolean).join(' ');
   // With a tower selected, its details take the place of the wave hint so the buttons stay on screen.
-  let html = `${tower ? '' : `<p>${dot(colorOf(armor))}${news}</p>`}<div class="row">`;
+  // In the opening, gold left unspent is the usual way to lose.
+  const spare = Math.floor(g.gold / upgradePrice('', 'arrow1'));
+  const remind = g.phase === 'prep' && g.wave <= RULES.earlyHp.length && spare > 0
+    ? `<p class="warn">${T(`Còn ${g.gold} vàng, đủ ${spare} trụ Cung. Xây thêm rồi hãy gọi đợt.`, `${g.gold} gold left, enough for ${spare} Arrow towers. Build before calling the wave.`)}</p>` : '';
+  let html = `${tower ? '' : `${remind}<p>${dot(colorOf(armor))}${news}</p>`}<div class="row">`;
   if (g.phase === 'prep') html += btn('start', `${T('Gọi đợt', 'Call wave')} ${g.wave}`, { cls: 'go' });
   if (E.active(g)) html += btn('pause', paused ? T('Tiếp tục', 'Resume') : T('Tạm dừng', 'Pause'));
   html += [...new Set(g.waiting)].map((x) => btn(`call:${x}`, `${dot(ELEMENT_INFO[x].color)}${T('Gọi hộ vệ', 'Summon guardian')} ${elementName(x)}`)).join('');
@@ -186,7 +190,7 @@ function startDrag(ev: PointerEvent, id: string, fromList: boolean) {
   // Touch pointers are captured by the pressed element; release so moves reach the window.
   const el = ev.target as HTMLElement;
   if (el.hasPointerCapture?.(ev.pointerId)) el.releasePointerCapture(ev.pointerId);
-  drag = { id, pointer: ev.pointerId, cell: fromList ? null : cellAt(ev), sx: ev.clientX, sy: ev.clientY, moved: false, fromList };
+  drag = { id, pointer: ev.pointerId, cell: fromList ? null : cellAt(ev, false), sx: ev.clientX, sy: ev.clientY, moved: false, fromList };
 }
 
 panel.addEventListener('pointerdown', (ev) => {
@@ -201,7 +205,7 @@ canvas.addEventListener('pointerdown', (ev) => {
     if (to && E.apply(game, { t: 'move', uid: selected, ...to })) { moving = false; return; }
   }
   // While placing, only a press right on a tower selects it; otherwise its neighbours could not be filled.
-  const at = cellAt(ev);
+  const at = cellAt(ev, false);
   const tower = armed ? at && E.towerAt(game, at.x, at.y) : towerNear(ev);
   if (tower) {
     armed = null;
@@ -213,10 +217,11 @@ canvas.addEventListener('pointerdown', (ev) => {
 
 window.addEventListener('pointermove', (ev) => {
   if (!drag || ev.pointerId !== drag.pointer) return;
-  if (Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) > 8) drag.moved = true;
+  if (Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) > (ev.pointerType === 'touch' ? 14 : 8)) drag.moved = true;
   // A press on the build list shows nothing until it has really moved.
   if (drag.moved) deselect();
-  if (!drag.fromList || drag.moved) drag.cell = cellAt(ev);
+  // a tap builds where it lands; only a real drag lifts the preview above the finger
+  if (!drag.fromList || drag.moved) drag.cell = cellAt(ev, drag.moved);
 });
 
 window.addEventListener('pointerup', (ev) => {
@@ -224,8 +229,12 @@ window.addEventListener('pointerup', (ev) => {
   const d = drag;
   drag = null;
   if (d.fromList && !d.moved) return arm(d.id);
-  const cell = cellAt(ev);
-  if (game && cell && E.apply(game, { t: 'build', ...cell, id: d.id })) { armed = null; deselect(); }
+  const cell = cellAt(ev, d.moved);
+  if (game && cell && E.apply(game, { t: 'build', ...cell, id: d.id })) {
+    // the tower stays picked so that the next tap builds another, as long as there is gold for it
+    armed = game.gold >= upgradePrice('', d.id) ? d.id : null;
+    deselect();
+  }
 });
 window.addEventListener('pointercancel', (ev) => { if (drag?.pointer === ev.pointerId) drag = null; });
 

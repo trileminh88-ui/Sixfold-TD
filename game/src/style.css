@@ -25,3 +25,4 @@ button.go { background: var(--go); border-color: var(--go); font-weight: 600; }
   #panel { height: auto; align-self: start; }
 }
 button small { color: var(--dim); }
+#panel p.warn { color: #f2d15c; }

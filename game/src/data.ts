@@ -79,7 +79,7 @@ export const RULES = {
   // Random wave order (the original's Chaos Mode): this many waves at the start and end stay in place.
   fixedFirstWaves: 4,
   fixedLastWaves: 2,
-  earlyHp: 0.95,
+  earlyHp: [0.55, 0.62, 0.72, 0.82, 0.92], // creep health in waves 1-5: a gentle opening, before elements arrive
   randomHardHp: 1.03,
   // Elementals: as in the original, a new element level is earned by killing one. It laps the path until it dies.
   bossHp: [10, 16, 24], // times the current wave's creep health, for element level 1, 2, 3
