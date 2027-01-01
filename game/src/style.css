@@ -17,41 +17,55 @@ em { font-style: normal; color: var(--low); }
 .dim { color: var(--dim); } .gold { color: var(--gold); } .nowrap { white-space: nowrap; }
 .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 
-#top { position: absolute; left: 6px; right: 6px; top: 6px; z-index: 2; pointer-events: none; }
+#top { position: absolute; left: 6px; right: 6px; top: 4px; z-index: 2; pointer-events: none; }
 #top > * { pointer-events: auto; }
-.chips, .strip { display: flex; gap: 4px; margin-bottom: 4px; }
-.chips > span { background: var(--card); border: 1px solid var(--line); border-radius: 4px; height: 44px; padding: 3px 10px; display: flex; flex-direction: column; justify-content: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.chips small { font-size: 11px; line-height: 13px; }
-.chips .help { margin-left: auto; width: 44px; font-weight: 700; background: var(--card); }
-.strip button { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; line-height: 16px; background: var(--card); text-align: left; min-width: 0; }
+/* Compact HUD. Type scale: 11 label, 12 secondary, 13 body, 15 numbers and buttons. */
+.chips, .strip { display: flex; gap: 4px; margin-bottom: 3px; }
+.chips > span { background: var(--card); border: 1px solid var(--line); border-radius: 4px; height: 36px; padding: 1px 8px; display: flex; flex-direction: column; justify-content: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chips small { font-size: 11px; line-height: 12px; }
+.chips b { font-size: 15px; line-height: 16px; }
+.chips > span.own { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(3, auto); justify-content: space-evenly; align-content: center; gap: 0 4px; padding: 1px 4px; }
+.own i { display: flex; align-items: center; gap: 2px; font-style: normal; font-size: 12px; line-height: 14px; }
+.own i.none { opacity: .3; }
+.own img.el { width: 12px; height: 12px; }
+.chips .help { position: relative; margin-left: auto; width: 40px; height: 36px; min-height: 36px; font-weight: 700; background: var(--card); }
+.chips .help::after { content: ""; position: absolute; inset: -4px; }
+.strip button { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; min-height: 0; padding: 2px 8px; font-size: 12px; line-height: 15px; background: var(--card); text-align: left; min-width: 0; }
 .strip .now { flex: 1.2; border-width: 2px; }
-.strip .next { flex: 1; color: var(--dim); font-size: 12px; line-height: 14px; }
-.strip .next small { font-size: 11px; line-height: 12px; }
+.strip .now .dmg { white-space: nowrap; }
+.strip .now .trait { color: var(--dim); }
+.strip .next { flex: 1; color: var(--dim); }
+.strip .next small { font-size: 11px; line-height: 13px; }
+@media (max-width: 370px) { .chips > span { padding: 1px 5px; } .chips > span.own { padding: 1px; gap: 0 2px; } .own i { gap: 1px; } .strip button { padding: 2px 5px; } .strip .now { letter-spacing: -.1px; } }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; }
 .card p:last-child { margin: 0; }
 #top > .toast { border: 2px solid var(--gold); pointer-events: none; }
 
-#dock { position: absolute; right: 8px; bottom: 8px; z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-#dock.left { right: auto; left: 8px; align-items: flex-start; }
-#dock button, #dock .left { min-height: 52px; background: var(--card); font-weight: 700; }
-#dock .pair { display: flex; gap: 6px; }
-#dock.left .pair { flex-direction: row-reverse; }
-#dock .pair:first-of-type button { width: 52px; }
-#dock button.go { background: var(--go); min-width: 148px; line-height: 16px; }
-#dock button.go small { color: var(--gold); font-weight: 700; }
+#dock { position: absolute; right: 6px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+#dock.left { right: auto; left: 6px; align-items: flex-start; }
+#dock button, #dock .left { height: 42px; min-height: 42px; padding: 0 10px; background: var(--card); font-size: 15px; font-weight: 700; white-space: nowrap; }
+#dock .ctl { display: flex; gap: 5px; }
+#dock.left .ctl { flex-direction: row-reverse; }
+#dock button.icon { width: 44px; padding: 0; }
+#dock button.go { background: var(--go); min-width: 104px; line-height: 16px; }
+#dock button.go small { color: var(--gold); font-weight: 700; line-height: 13px; }
 #dock button.boss { background: var(--boss); }
-#dock .build { min-width: 68px; border: 2px solid var(--gold); }
-#dock .left { min-width: 148px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; display: flex; flex-direction: column; justify-content: center; }
+#dock .build { min-width: 56px; border: 2px solid var(--gold); }
+#dock .left { min-width: 104px; border: 1px solid var(--line); border-radius: 4px; display: flex; flex-direction: column; justify-content: center; line-height: 15px; }
 
 #sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; }
-.tray { display: flex; height: 80px; background: var(--card); border-top: 1px solid var(--line); }
+.tray { display: flex; height: 68px; background: var(--card); border-top: 1px solid var(--line); }
 .tray .slots { flex: 1; min-width: 0; display: flex; overflow-x: auto; }
-.tray .slot { flex: 1 0 66px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; border-top: 3px solid transparent; border-radius: 0; background: none; padding: 2px; font-size: 12px; line-height: 14px; }
+.tray .slot { position: relative; white-space: nowrap; min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; border-top: 3px solid transparent; border-radius: 0; background: none; padding: 0 1px; font-size: 12px; line-height: 13px; }
+.tray .mine { position: absolute; top: 1px; right: 2px; line-height: 0; }
+.tray .mine img.el { width: 12px; height: 12px; }
+.tray .beats { color: var(--dim); font-size: 11px; line-height: 13px; }
+.tray .beats img.el { width: 12px; height: 12px; vertical-align: -2px; }
 .tray .slot[aria-pressed="true"] { border-top-color: var(--gold); background: var(--on); box-shadow: none; }
-.tray .slot small { color: var(--gold); line-height: 14px; }
-.tray .slot .badge { width: 26px; height: 26px; }
-.x { width: 44px; flex: none; padding: 0; font-size: 18px; }
-p.note { margin: 0; padding: 6px 10px; background: var(--card); border-top: 1px solid var(--line); }
+.tray .slot small { color: var(--gold); font-size: 11px; line-height: 13px; }
+.tray .slot .badge, .tray .slot img.art { width: 22px; height: 22px; }
+.x { width: 40px; flex: none; padding: 0; font-size: 18px; }
+#top > p.note { margin: 0; padding: 5px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; pointer-events: none; }
 .bar { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; background: var(--card); border-top: 2px solid var(--gold); }
 .sheet { max-height: 62vh; max-height: 62dvh; display: flex; flex-direction: column; background: var(--bg); border-top: 2px solid var(--gold); }
 .sheet header { display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 12px; background: var(--card); }
@@ -69,7 +83,6 @@ p.note { margin: 0; padding: 6px 10px; background: var(--card); border-top: 1px 
 .me { display: flex; align-items: center; gap: 10px; padding: 6px 10px; margin-bottom: 6px; background: var(--on); border-radius: 4px; }
 .badge { display: inline-flex; flex: none; width: 34px; height: 34px; border-radius: 50%; align-items: center; justify-content: center; color: #17120e; font-weight: 700; font-size: 15px; }
 img.art { width: 48px; height: 48px; object-fit: contain; object-position: bottom; image-rendering: pixelated; flex: none; }
-.tray .slot img.art { width: 36px; height: 36px; }
 .node.off img.art { filter: grayscale(1) brightness(.7); }
 .me img.art { width: 56px; height: 56px; }
 .levels { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

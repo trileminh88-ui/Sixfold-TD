@@ -4,8 +4,10 @@ import { CYCLE, DIFFICULTY, ELEMENTS, ELEMENT_INFO, LENGTHS, RULES, TRAIT_INFO, 
 import * as E from './engine.ts';
 import { TOWERS, UPGRADES, upgradePrice } from './towers.ts';
 import { drawAura, drawCreeps, drawMotes, drawPosed, drawShots, drawUpgrade, resetAnim, seeAttack, upgradeHop } from './anim.ts';
+import { ambience, play, setSound, soundOn, unlock } from './sound.ts';
 import { drawMap, SKY_CELLS } from './board.ts';
 import './style.css';
+import belowUrl from './map/below.webp';
 import iconL from './icons/el-light.png';
 import iconD from './icons/el-dark.png';
 import iconW from './icons/el-water.png';
@@ -32,6 +34,7 @@ let moving = false;
 let speed = 1;
 let paused = false;
 let armed: string | null = null; // tower picked from the build list, waiting to be placed
+let noted: { id: string | null; until: number } = { id: null, until: 0 };
 /** An ongoing press that previews a placement. `cell` is null when off the map. */
 let drag: { id: string; pointer: number; cell: { x: number; y: number } | null; sx: number; sy: number; moved: boolean; fromList: boolean } | null = null;
 const TOUCH_LIFT = 56; // px: the preview sits above the finger so it is not hidden
@@ -46,6 +49,7 @@ const towerName = (id: string) => `${TOWERS[id][lang]}${Object.hasOwn(TOWERS, id
 const dot = (color: string) => `<span class="dot" style="background:${color}"></span>`;
 const icon = (e: Element) => `<img class="el" src="${ICON[e]}" alt="${elementName(e)}">`;
 const icons = (id: string) => TOWERS[id].elements.map(icon).join('');
+const below = Object.assign(new Image(), { src: belowUrl });
 const SPRITE_FILES = import.meta.glob<string>('./sprites/*.png', { eager: true, query: '?inline', import: 'default' });
 /** Drawn art has three forms for single and dual towers, two for triples, and a fifth for pure towers.
  *  Level 4 reuses form 3 (with the flag). */
@@ -63,6 +67,24 @@ function sprite(id: string) {
   if (!img) { img = new Image(); img.src = url; images.set(url, img); }
   return img.complete ? img : undefined;
 }
+
+/** A clone wears its original's picture washed in purple. */
+const washed = new Map<HTMLImageElement, HTMLImageElement>();
+function cloneArt(img: HTMLImageElement) {
+  let out = washed.get(img);
+  if (!out) {
+    const c = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight });
+    const x = c.getContext('2d')!;
+    x.drawImage(img, 0, 0);
+    x.globalCompositeOperation = 'source-atop';
+    x.fillStyle = '#a45cff8c';
+    x.fillRect(0, 0, c.width, c.height);
+    out = Object.assign(c, { naturalWidth: c.width, naturalHeight: c.height }) as unknown as HTMLImageElement;
+    washed.set(img, out);
+  }
+  return out;
+}
+const CLONE_SIZE = 0.75; // as in the original
 
 /** The tower's picture. A tower with no picture shows a disc with its first letter. */
 function badge(id: string) {
@@ -88,28 +110,29 @@ try { leftHand = localStorage.getItem('sixfold-side') === 'left'; } catch { /* s
 let toast: { title: string; text: string; until: number } | null = null;
 const told = new Set<string>(); // notices already shown this game
 
-const counter = (a: Armor) => ELEMENTS.find((e) => CYCLE[e].beats === a)!;
 const tint = (e: Element) => `<b style="color:${ELEMENT_INFO[e].color}">${icon(e)} ${elementName(e)}</b>`;
 const armorTag = (a: Armor) => (a === 'C' ? `<b>${T('Giáp', 'Armour')} ${armorName(a)}</b>` : `<b style="color:${ELEMENT_INFO[a].color}">${icon(a)} ${T(`Giáp ${elementName(a)}`, `${elementName(a)} armour`)}</b>`);
 
-function counterHint(a: Armor) {
-  if (a === 'C') return T('Đòn nguyên tố chỉ gây 80%.', 'Elemental attacks deal 80%.');
-  return `${tint(counter(a))} ${T('bắn đau gấp đôi.', 'deals double damage.')}`;
+/** Which elements hit this armour harder or softer. The rest deal normal damage. */
+function damageLine(a: Armor) {
+  if (a === 'C') return `<span class="nowrap">${T('Đòn nguyên tố ×0,8', 'Elements ×0.8')}</span>`;
+  return ELEMENTS.map((e) => [e, E.multiplier(e, a)] as const).filter(([, m]) => m !== 1).sort((p, q) => q[1] - p[1])
+    .map(([e, m]) => `<span class="nowrap">${tint(e)} ×${m.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US')}</span>`).join(' &nbsp;');
 }
 
 function infoHtml(g: E.Game, wave: number) {
   const w = E.waveOf(g, wave), trait = w.trait ? TRAIT_INFO[w.trait] : null;
-  return `<div class="card"><h3>${T('Đợt', 'Wave')} ${wave}${trait ? `: ${trait[lang]}` : ''}</h3>${trait ? `<p>${trait.help[lang]}</p>` : ''}<p>${armorTag(w.armor)}. ${counterHint(w.armor)}</p></div>`;
+  return `<div class="card"><h3>${T('Đợt', 'Wave')} ${wave}${trait ? `: ${trait[lang]}` : ''}</h3>${trait ? `<p>${trait.help[lang]}</p>` : ''}<p>${armorTag(w.armor)}. ${T('Sát thương', 'Damage')}: ${damageLine(w.armor)}</p></div>`;
 }
 
 function topHtml(g: E.Game) {
   const w = E.waveOf(g), next = g.wave < E.totalWaves(g) ? E.waveOf(g, g.wave + 1) : null;
-  const second = w.trait ? TRAIT_INFO[w.trait][lang] : w.armor === 'C' ? T('Đòn nguyên tố 80%', 'Elements deal 80%') : `${T('Khắc', 'Use')}: ${elementName(counter(w.armor))}`;
   return `<div class="chips"><span><small>${T('Đợt', 'Wave')}</small><b class="gold">${g.wave}/${E.totalWaves(g)}</b></span>
     <span><small>${T('Mạng', 'Lives')}</small><b>${g.lives}</b></span>
     <span><small>${T('Vàng', 'Gold')} · ${T('lãi', 'rate')} ${Math.round(E.interestRate(g) * 100)}%</small><b>${g.gold}</b></span>
+    <span class="own" role="group" aria-label="${T('Nguyên tố đang sở hữu', 'Elements you own')}">${ELEMENTS.map((e) => `<i class="${g.levels[e] ? '' : 'none'}">${icon(e)}<b>${g.levels[e] || '–'}</b></i>`).join('')}</span>
     <button data-act="help" class="help" aria-label="${T('Cách chơi', 'How to play')}" aria-pressed="${help}">?</button></div>
-    <div class="strip"><button data-act="info:now" class="now" style="border-color:${colorOf(w.armor)}">${armorTag(w.armor)}<span>${second} ⓘ</span></button>
+    <div class="strip"><button data-act="info:now" class="now" style="border-color:${colorOf(w.armor)}"><span>${armorTag(w.armor)} ⓘ</span><span class="dmg">${damageLine(w.armor)}</span>${w.trait ? `<span class="trait">${TRAIT_INFO[w.trait][lang]}</span>` : ''}</button>
     ${next ? `<button data-act="info:next" class="next"><small>${T('Tiếp', 'Next')} ${g.wave + 1}</small>${armorTag(next.armor)}<span>${next.trait ? TRAIT_INFO[next.trait][lang] : ''}</span></button>` : ''}</div>
     ${info && (info === 'now' || next) ? infoHtml(g, g.wave + (info === 'next' ? 1 : 0)) : toast ? `<div class="card toast"><h3>${toast.title}</h3><p>${toast.text}</p></div>` : ''}`;
 }
@@ -133,6 +156,13 @@ function notices(g: E.Game, now: number) {
 
 const levelsHtml = (g: E.Game) => ELEMENTS.filter((e) => g.levels[e] > 0).map((e) => `<span>${icon(e)} ${g.levels[e]}</span>`).join('') || `<span class="dim">${T('chưa có nguyên tố', 'no elements yet')}</span>`;
 
+/** What the picked tower does, shown for a few seconds under the wave strip. */
+function noteHtml() {
+  if (armed !== noted.id) noted = { id: armed, until: performance.now() + 4000 };
+  if (!armed || performance.now() > noted.until) return '';
+  return `<p class="note"><b>${towerName(armed)}</b>: ${TOWERS[armed].desc?.[lang] ?? ''} ${T('Chạm ô để xây.', 'Tap a cell to build.')}</p>`;
+}
+
 function dockHtml(g: E.Game) {
   const spare = Math.floor(g.gold / upgradePrice('', 'arrow1'));
   const remind = g.phase === 'prep' && g.wave <= RULES.earlyHp.length && spare > 0;
@@ -140,17 +170,17 @@ function dockHtml(g: E.Game) {
   const main = g.phase === 'prep'
     ? `<button data-act="start" class="go">${T('Gọi đợt', 'Call wave')} ${g.wave}${remind ? `<small>${T(`còn ${g.gold} vàng`, `${g.gold} gold left`)}</small>` : ''}</button>`
     : `<span class="left">${T('Đợt', 'Wave')} ${g.wave}<small>${T('còn', 'left')} ${g.toSpawn + g.creeps.filter((c) => !c.boss && !c.decoy).length} ${T('quái', 'creeps')}</small></span>`;
-  return `${calls}<div class="pair"><button data-act="pause" aria-label="${T('Tạm dừng', 'Pause')}" aria-pressed="${paused}">${paused ? '▶' : '❚❚'}</button><button data-act="speed" aria-label="${T('Tốc độ', 'Speed')}">${speed}×</button></div>
-    <div class="pair">${main}<button data-act="build" class="build" aria-pressed="${building}">${T('Xây', 'Build')}</button></div>`;
+  return `${calls}<div class="ctl"><button class="icon" data-act="pause" aria-label="${T('Tạm dừng', 'Pause')}" aria-pressed="${paused}">${paused ? '▶' : '❚❚'}</button><button class="icon" data-act="speed" aria-label="${T('Tốc độ', 'Speed')}">${speed}×</button>${main}<button data-act="build" class="build" aria-pressed="${building}">${T('Xây', 'Build')}</button></div>`;
 }
 
 function trayHtml(g: E.Game) {
   const slots = UPGRADES[''].filter((id) => E.unlocked(g, id)).map((id) => {
     const cost = upgradePrice('', id);
-    return `<button data-tower="${id}" class="slot" aria-pressed="${armed === id}" ${g.gold < cost ? 'disabled' : ''}>${badge(id)}<b>${towerName(id)}</b><small>${cost}</small></button>`;
+    const e = TOWERS[id].elements[0];
+    const tip = e ? `${T('khắc', 'beats')} ${icon(CYCLE[e].beats)}` : T('không hệ', 'no element');
+    return `<button data-tower="${id}" class="slot" aria-pressed="${armed === id}" ${g.gold < cost ? 'disabled' : ''}>${e ? `<span class="mine">${icon(e)}</span>` : ''}${badge(id)}<b>${id.startsWith('F') ? T('Ngựa', 'Horse') : towerName(id).replace(/ I$/, '')}</b><span class="beats">${tip}</span><small>${cost}</small></button>`;
   }).join('');
-  const note = armed ? `<p class="note"><b>${towerName(armed)}</b>: ${TOWERS[armed].desc?.[lang] ?? ''} ${T('Chạm ô để xây.', 'Tap a cell to build.')}</p>` : '';
-  return `${note}<div class="tray"><div class="slots">${slots}</div><button data-act="build" class="x" aria-label="${T('Đóng', 'Close')}">✕</button></div>`;
+  return `<div class="tray"><div class="slots">${slots}</div><button data-act="build" class="x" aria-label="${T('Đóng', 'Close')}">✕</button></div>`;
 }
 
 /** The tower's sheet: upgrades branch upward from the tower as it is now. */
@@ -180,6 +210,7 @@ function helpHtml(g: E.Game) {
     <p>${T('Khắc chế, bắn đau gấp đôi', 'Each element deals double damage to the next')}:<br>${ELEMENTS.map((e) => `<span class="nowrap">${tint(e)} → ${armorName(CYCLE[e].beats)}</span>`).join(' · ')}</p>
     <p class="levels">${T('Đang có', 'You have')}: ${levelsHtml(g)}</p>
     <div class="row">${langButtons()}</div>
+    <div class="row">${soundButtons()}</div>
     <div class="row">${btn('side:right', T('Nút bên phải', 'Buttons right'), { on: !leftHand })}${btn('side:left', T('Nút bên trái', 'Buttons left'), { on: leftHand })}</div>
     <div class="row">${btn('menu', quitAsked ? T('Chạm lần nữa để thoát ván', 'Tap again to quit') : T('Thoát ván', 'Quit game'), { cls: 'danger' })}</div></div></div>`;
 }
@@ -195,7 +226,7 @@ function screenHtml() {
   const g = game;
   const group = (label: string, body: string) => `<p>${label}</p><div class="row">${body}</div>`;
   if (!g) {
-    return `<div class="page"><h1>Sixfold TD</h1><div class="row">${langButtons()}</div>
+    return `<div class="page"><h1>Sixfold TD</h1><div class="row">${langButtons()}</div><div class="row">${soundButtons()}</div>
       ${group(T('Độ dài', 'Length'), (Object.keys(LENGTHS) as Length[]).map((l) => btn(`len:${l}`, LENGTHS[l][lang], { on: l === setup.length })).join(''))}
       ${group(T('Độ khó', 'Difficulty'), (Object.keys(DIFFICULTY) as Difficulty[]).map((d) => btn(`diff:${d}`, DIFFICULTY[d][lang], { on: d === setup.difficulty })).join(''))}
       ${group(T('Quái đi hết đường thì mất 1 mạng và…', 'A creep that gets through costs 1 life and…'), btn('leak:remove', T('biến mất', 'is gone'), { on: setup.leak === 'remove' }) + btn('leak:loop', T('đi lại từ đầu', 'walks again'), { on: setup.leak === 'loop' }))}
@@ -232,6 +263,9 @@ app.addEventListener('click', (ev) => {
     lang = arg as Lang;
     try { localStorage.setItem('sixfold-lang', lang); } catch { /* not kept */ }
     toast = null;
+  } else if (act === 'sound') {
+    unlock();
+    setSound(arg === 'on');
   } else if (act === 'side') {
     leftHand = arg === 'left';
     try { localStorage.setItem('sixfold-side', arg); } catch { /* not kept */ }
@@ -284,7 +318,7 @@ function cellAt(ev: PointerEvent, lifted = true) {
   const r = canvas.getBoundingClientRect();
   const lift = lifted && ev.pointerType === 'touch' ? TOUCH_LIFT : 0;
   const x = Math.floor(((ev.clientX - r.left) / r.width) * E.COLS);
-  const y = Math.floor(((ev.clientY - lift - r.top) / r.height) * (E.ROWS + SKY_CELLS) - SKY_CELLS);
+  const y = Math.floor((ev.clientY - lift - r.top) / (r.width / E.COLS) - SKY_CELLS); // the canvas runs on below the map
   return x >= 0 && y >= 0 && x < E.COLS && y < E.ROWS ? { x, y } : null;
 }
 
@@ -297,7 +331,7 @@ function towerNear(ev: PointerEvent) {
   let best: E.Tower | undefined, bestAway = Math.max(0.75, 20 / cell);
   for (const t of game?.towers ?? []) {
     if (t.ghost) continue;
-    const away = Math.hypot(t.x + 0.5 - px, t.y + 0.5 - py);
+    const away = Math.hypot(t.x + 0.5 - px, t.y + 0.3 - py); // the figure stands taller than its cell
     if (away <= bestAway) { best = t; bestAway = away; }
   }
   return best;
@@ -341,8 +375,8 @@ window.addEventListener('pointermove', (ev) => {
   if (Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) > (ev.pointerType === 'touch' ? 14 : 8)) drag.moved = true;
   // A press on the build list shows nothing until it has really moved.
   if (drag.moved) deselect();
-  // a tap builds where it lands; only a real drag lifts the preview above the finger
-  if (!drag.fromList || drag.moved) drag.cell = cellAt(ev, drag.moved);
+  // Only a tower dragged out of the list is lifted above the finger. A press on the field keeps its cell until it really slides.
+  if (drag.moved) drag.cell = cellAt(ev, drag.fromList);
 });
 
 window.addEventListener('pointerup', (ev) => {
@@ -350,7 +384,8 @@ window.addEventListener('pointerup', (ev) => {
   const d = drag;
   drag = null;
   if (d.fromList && !d.moved) return arm(d.id);
-  const cell = cellAt(ev, d.moved);
+  // a finger rolls a little as it lifts off, so a tap builds where it first touched
+  const cell = d.moved ? cellAt(ev, d.fromList) : d.fromList ? cellAt(ev, false) : d.cell;
   if (game && cell && E.apply(game, { t: 'build', ...cell, id: d.id })) {
     // the tower stays picked so that the next tap builds another, as long as there is gold for it
     armed = game.gold >= upgradePrice('', d.id) ? d.id : null;
@@ -403,11 +438,24 @@ function drawFlag(x: number, y: number, cell: number) {
 
 function drawTower(t: E.Tower, cell: number) {
   const now = performance.now();
-  if (t.firedAt !== undefined && t.aim) seeAttack(t.uid, t.id, t.firedAt, t.x, t.y, t.aim, now);
+  if (t.firedAt !== undefined && t.aim) seeAttack(t.uid, t.id, t.firedAt, t.x, t.y, t.aim, now, t.aimUid);
   const def = TOWERS[t.id], cx = (t.x + 0.5) * cell, cy = (t.y + 0.5) * cell;
   const img = sprite(t.id);
-  ctx.globalAlpha = t.ghost ? 0.5 : 1;
-  if (img) {
+  ctx.globalAlpha = t.ghost ? 0.85 : 1;
+  if (img && t.ghost) {
+    // smaller, purple, on its own ring; a second ring flashes as it appears
+    const age = (game!.ticks - t.ghost.born) * RULES.tick, fy = (t.y + 0.88) * cell;
+    const ring = (r: number, alpha: number) => {
+      ctx.strokeStyle = `rgba(196,140,255,${alpha})`; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.ellipse(cx, fy, r, r * 0.45, 0, 0, Math.PI * 2); ctx.stroke();
+    };
+    ring(cell * 0.5, 0.9);
+    if (age < 0.6) ring(cell * (0.5 + age), 1 - age / 0.6);
+    ctx.save();
+    ctx.translate(cx, fy); ctx.scale(CLONE_SIZE, CLONE_SIZE); ctx.translate(-cx, -fy);
+    drawPosed(ctx, cloneArt(img), t.uid, t.x, t.y, cell, ART_CELLS, now);
+    ctx.restore();
+  } else if (img) {
     if (def.tier === 4) drawMotes(ctx, t.id, t.x, t.y, cell, now, false);
     drawAura(ctx, t.uid, t.id, t.x, t.y, cell, ART_CELLS, now);
     drawPosed(ctx, img, t.uid, t.x, t.y - upgradeHop(t.uid, t.id, now), cell, ART_CELLS, now);
@@ -427,7 +475,7 @@ function drawTower(t: E.Tower, cell: number) {
     for (let i = 0; i < def.tier; i++) ctx.fillRect(cx - cell * 0.28 + i * cell * 0.13, cy + cell * 0.24, cell * 0.09, cell * 0.09);
   }
   ctx.globalAlpha = 1;
-  if (t.damage || t.speed) { ctx.strokeStyle = '#fff8'; ctx.lineWidth = 1; ctx.strokeRect(t.x * cell + 1, t.y * cell + 1, cell - 2, cell - 2); }
+  if ((t.damage || t.speed) && E.active(game!)) { ctx.strokeStyle = '#fff8'; ctx.lineWidth = 1; ctx.strokeRect(t.x * cell + 1, t.y * cell + 1, cell - 2, cell - 2); }
 }
 
 const TRAIT_MARK: Record<Trait, string> = { revive: '+', shield: '', fast: '»', heal: '♥', decoy: '?' };
@@ -439,23 +487,33 @@ function draw() {
   const room = app.clientHeight - top - 4;
   const w = Math.floor(Math.min(app.clientWidth, (room * E.COLS) / (E.ROWS + SKY_CELLS)));
   const cell = w / E.COLS;
-  if (canvas.width !== Math.round(w * ratio)) {
+  // on a tall phone the scenery carries on below the map, down to the bottom of the screen
+  const boardH = cell * (E.ROWS + SKY_CELLS), fullH = game ? Math.max(boardH, room) : boardH;
+  if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(fullH * ratio)) {
     canvas.width = Math.round(w * ratio);
-    canvas.height = Math.round(cell * (E.ROWS + SKY_CELLS) * ratio);
+    canvas.height = Math.round(fullH * ratio);
     canvas.style.width = `${w}px`;
-    canvas.style.height = `${cell * (E.ROWS + SKY_CELLS)}px`;
+    canvas.style.height = `${fullH}px`;
   }
   // If a sheet would hide the chosen tower, the board slides up.
   const chosenTower = game?.towers.find((t) => t.uid === selected);
   const sheet = ui.sheet.firstElementChild;
   const hidden = chosenTower && sheet && !moving ? top + (chosenTower.y + 4 + SKY_CELLS) * cell - sheet.getBoundingClientRect().top : 0;
+  // With the build tray open (or on a short screen) it also slides up so the buttons never cover the bottom lane.
+  const dock = !sheet || sheet.classList.contains('tray') ? ui.dock.firstElementChild : null;
+  const covered = game && dock ? top + 4 + boardH - ui.dock.getBoundingClientRect().top : 0;
   canvas.style.left = `${(app.clientWidth - w) / 2}px`;
-  canvas.style.top = `${top + 4 - Math.max(0, hidden)}px`;
+  canvas.style.top = `${top + 4 - Math.max(0, hidden, covered)}px`;
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.fillStyle = '#17120e';
   ctx.fillRect(0, 0, w, cell * (E.ROWS + SKY_CELLS));
   // water moves underneath; the land, banks and scenery are one painted layer with holes for it
   drawMap(ctx, w, cell, performance.now());
+  if (fullH > boardH) { // painted scenery for screens taller than the map
+    ctx.fillStyle = '#524632';
+    ctx.fillRect(0, boardH, w, fullH - boardH);
+    if (below.complete) ctx.drawImage(below, 0, boardH, w, (w * below.naturalHeight) / below.naturalWidth);
+  }
   ctx.translate(0, SKY_CELLS * cell); // from here on, (0, 0) is the first map cell
   if (armed || drag || moving) {
     ctx.strokeStyle = '#fff3';
@@ -515,7 +573,10 @@ function draw() {
       ctx.fillText(TRAIT_MARK[trait], p.x * cell, (p.y - 0.85) * cell);
     }
   }
-  drawShots(ctx, cell, ART_CELLS, performance.now());
+  drawShots(ctx, cell, ART_CELLS, performance.now(), (uid) => {
+    const c = game!.creeps.find((v) => v.uid === uid);
+    return c && E.pointAt(c.dist);
+  });
   for (const f of game.fx) {
     ctx.strokeStyle = colorOf(f.attack);
     if (f.kind === 'ring') {
@@ -554,6 +615,28 @@ function draw() {
 
 let last = performance.now();
 let bank = 0;
+// What changed since the last frame decides which sounds to play.
+let heard: { game: E.Game; lives: number; towers: Map<number, string>; boss: number } | null = null;
+function listen(g: E.Game | null) {
+  ambience(!!g && (g.phase === 'prep' || g.phase === 'wave' || g.phase === 'pick'));
+  if (!g) { heard = null; return; }
+  const towers = new Map(g.towers.filter((t) => !t.ghost).map((t) => [t.uid, t.id]));
+  const boss = g.creeps.find((c) => c.boss)?.uid ?? 0;
+  if (heard?.game === g) {
+    if (g.lives < heard.lives) play('leak');
+    for (const [uid, id] of towers) {
+      const old = heard.towers.get(uid);
+      if (old === undefined) play('build'); else if (old !== id) play('upgrade');
+    }
+    if (boss && boss !== heard.boss) play('boss');
+  }
+  heard = { game: g, lives: g.lives, towers, boss };
+}
+const soundButtons = () => btn('sound:on', T('Bật tiếng', 'Sound on'), { on: soundOn() }) + btn('sound:off', T('Tắt tiếng', 'Sound off'), { on: !soundOn() });
+addEventListener('pointerdown', unlock);
+addEventListener('keydown', unlock);
+addEventListener('click', unlock);
+
 function frame(now: number) {
   bank += Math.min((now - last) / 1000, 0.25); // a hidden tab does not fast-forward
   last = now;
@@ -567,7 +650,7 @@ function frame(now: number) {
   canvas.style.touchAction = armed || moving ? 'none' : 'manipulation';
   const screen = screenHtml();
   const inMatch = game && game.phase !== 'won' && game.phase !== 'lost';
-  show(ui.top, inMatch ? topHtml(game!) : '');
+  show(ui.top, inMatch ? topHtml(game!) + noteHtml() : '');
   // The list is not rebuilt under a finger that is dragging from it.
   if (!drag) show(ui.sheet, inMatch ? sheetHtml(game!) : '');
   const open = ui.sheet.firstElementChild;
@@ -575,6 +658,7 @@ function frame(now: number) {
   show(ui.dock, inMatch && game!.phase !== 'pick' && (!open || open.classList.contains('note') || open.classList.contains('tray') || open.classList.contains('bar')) ? dockHtml(game!) : '');
   ui.dock.style.bottom = open ? `${ui.sheet.offsetHeight + 8}px` : '';
   show(ui.screen, screen);
+  listen(game);
   draw();
   requestAnimationFrame(frame);
 }

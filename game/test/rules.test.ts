@@ -98,7 +98,13 @@ test('buffs reach a neighbour and clones copy the best tower', () => {
     E.apply(g, { t: 'start' });
     E.step(g);
     const strongest = g.towers[1];
-    if (check === 'ghost') assert.ok(g.towers.some((t) => t.ghost && t.id === strongest.id));
+    if (check === 'ghost') {
+      const ghost = g.towers.find((t) => t.ghost && t.id === strongest.id)!;
+      assert.ok(ghost);
+      // on a free cell of its own, never on top of a tower
+      assert.ok(E.canBuildOn(ghost.x, ghost.y));
+      assert.equal(g.towers.filter((t) => t.x === ghost.x && t.y === ghost.y).length, 1);
+    }
     else assert.ok(g.towers.some((t) => t[check]), id);
   }
 });

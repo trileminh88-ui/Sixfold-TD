@@ -42,9 +42,10 @@ export interface Tower {
   moveWait: number;
   damage?: { amount: number; until: number }; // buffs received (until = tick)
   speed?: { amount: number; until: number };
-  ghost?: { until: number; scale: number }; // a clone
+  ghost?: { born: number; until: number; scale: number }; // a clone, on a cell of its own
   firedAt?: number; // tick of the last attack and where it was aimed, for the drawing only
   aim?: Pos;
+  aimUid?: number;
 }
 export interface Creep {
   uid: number; hp: number; maxHp: number; dist: number;
@@ -170,11 +171,15 @@ function ready(t: Tower) {
   if (s?.t === 'reload') t.ammo = s.shots;
 }
 
+/** A clone never holds a cell against a real tower. */
+const clearClone = (g: Game, x: number, y: number) => { g.towers = g.towers.filter((t) => !t.ghost || t.x !== x || t.y !== y); };
+
 function build(g: Game, x: number, y: number, id: string): boolean {
   if (!canEdit(g) || !UPGRADES[''].includes(id) || !canBuildOn(x, y) || towerAt(g, x, y)) return false;
   const price = upgradePrice('', id);
   if (g.gold < price || !unlocked(g, id)) return false;
   g.gold -= price;
+  clearClone(g, x, y);
   const t = newTower(g, x, y, id, price);
   ready(t);
   g.towers.push(t);
@@ -209,6 +214,7 @@ function move(g: Game, uid: number, x: number, y: number): boolean {
   const t = towerById(g, uid);
   const s = t && TOWERS[t.id].skill;
   if (!canEdit(g) || !t || s?.t !== 'move' || t.moveWait > 0 || !canBuildOn(x, y) || towerAt(g, x, y)) return false;
+  clearClone(g, x, y);
   t.x = x;
   t.y = y;
   t.moveWait = g.phase === 'wave' ? s.every : 0;
@@ -383,16 +389,22 @@ function cast(g: Game, t: Tower, s: Extract<Skill, { t: 'buff' | 'clone' }>) {
     if (!best || TOWERS[o.id].cost > TOWERS[best.id].cost) best = o;
   }
   if (!best) return;
-  t.ability = s.every;
   if (s.t === 'buff') {
+    t.ability = s.every;
     const buff = { amount: s.amount, until: g.ticks + ticksFor(s.lasts) };
     if (s.stat === 'damage') best.damage = buff;
     else best.speed = buff;
     return;
   }
   // The clone is as strong as its caster's budget, never stronger than the original.
-  const ghost = newTower(g, best.x, best.y, best.id, 0);
-  ghost.ghost = { until: g.ticks + ticksFor(Math.min(s.lasts, s.every)), scale: Math.min(1, TOWERS[t.id].dps / TOWERS[best.id].dps) };
+  const free: { x: number; y: number }[] = [];
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++)
+    if (canBuildOn(x, y) && !g.towers.some((o) => o.x === x && o.y === y) && between(from, { x: x + 0.5, y: y + 0.5 }) <= reach) free.push({ x, y });
+  if (!free.length) return; // no room: try again later
+  const cell = free[Math.floor(random(g) * free.length)];
+  t.ability = s.every;
+  const ghost = newTower(g, cell.x, cell.y, best.id, 0);
+  ghost.ghost = { born: g.ticks, until: g.ticks + ticksFor(Math.min(s.lasts, s.every)), scale: Math.min(1, TOWERS[t.id].dps / TOWERS[best.id].dps) };
   ready(ghost);
   g.towers.push(ghost);
 }
@@ -545,6 +557,7 @@ function fire(g: Game) {
     const targets = s?.t === 'multi' ? inReach.slice(0, s.targets) : [held || inReach[0]];
     t.firedAt = g.ticks;
     t.aim = pointAt(targets[0].dist);
+    t.aimUid = targets[0].uid;
     for (const c of targets) attack(g, t, c);
     t.cooldown += def.cooldown;
     if (s?.t === 'reload' && t.ammo <= 0) t.cooldown = s.time;
@@ -631,7 +644,8 @@ function deaths(g: Game) {
 
 /** One tick of the game clock. */
 export function step(g: Game) {
-  g.fx = g.fx.filter((f) => f.until > g.ticks);
+  // the clock stands still between waves, so a beam or ring would stay on the field for good
+  g.fx = active(g) ? g.fx.filter((f) => f.until > g.ticks) : [];
   if (!active(g)) return;
   g.ticks++;
   const dt = RULES.tick;

@@ -1,3 +1,4 @@
+import { play } from './sound.ts';
 // Tower animation: the sprite breathes and recoils, a shot flies, and an impact strip plays on the target.
 // Everything here is cosmetic and runs on wall-clock time, so 4× speed stays readable.
 import META from './flight/meta.json';
@@ -71,41 +72,86 @@ const PAL: Record<string, [string, string, string]> = {
   F: ['#9a1a10', '#f05a18', '#ffec80'], N: ['#14401c', '#5cbc3c', '#c8f070'], E: ['#3a1c0a', '#b8823c', '#fff0c0'], X: ['#3a3f4a', '#b9c0cc', '#ffffff'],
 };
 
-interface Shot { id: string; fromX: number; fromY: number; x: number; y: number; at: number }
-const last = new Map<number, { tick: number; at: number }>(); // per tower: last attack seen
+interface Shot { id: string; fromX: number; fromY: number; x: number; y: number; at: number; target?: number }
+const last = new Map<number, { tick: number; at: number; id: string; ux: number; uy: number }>(); // per tower: last attack seen
 let shots: Shot[] = [];
 
 export function resetAnim() { last.clear(); shots = []; seen.clear(); dying = []; grown.clear(); }
 
 /** Note a new attack. Positions are in cells. */
-export function seeAttack(uid: number, id: string, tick: number, x: number, y: number, aim: { x: number; y: number }, now: number) {
+export function seeAttack(uid: number, id: string, tick: number, x: number, y: number, aim: { x: number; y: number }, now: number, target?: number) {
   const seen = last.get(uid);
   if (seen && seen.tick === tick) return;
   // a fast tower would stutter if every attack restarted the pose
   const restart = !seen || now - seen.at > 240;
-  last.set(uid, { tick, at: restart ? now : seen.at });
-  if (restart && shots.length < 120) shots.push({ id, fromX: x + 0.5, fromY: y - 0.1, x: aim.x, y: aim.y, at: now });
+  const far = Math.hypot(aim.x - x - 0.5, aim.y - y - 0.5) || 1;
+  last.set(uid, { tick, at: restart ? now : seen.at, id, ux: (aim.x - x - 0.5) / far, uy: (aim.y - y - 0.5) / far });
+  if (restart) { const el = TOWERS[id].attack; play(el !== 'C' ? el : id.startsWith('cannon') ? 'cannon' : 'arrow'); }
+  if (restart && shots.length < 120) shots.push({ id, fromX: x + 0.5, fromY: y - 0.1, x: aim.x, y: aim.y, at: now, target });
 }
 
-/** Draws the sprite in three horizontal parts: the base stays, the body bobs and leans, the sides flap. */
+// sprites drawn looking to one side turn to face their target; the rest look straight ahead
+const FACES_LEFT = /^(E[235]|F[1235]|W[123]|bachxa[23]|chimlac\d|bachtri[23]|kylan[23]|ngutinh[23]|giong\d|phuonglua[23]|vanganh2|caolo\d)$/;
+const FACES_RIGHT = /^arrow/;
+const CHARGE = 90, RELEASE = 170, SETTLE = 300; // ms after an attack starts
+
+function flash(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6, q = i % 2 ? r * 0.42 : r;
+    ctx.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q);
+  }
+  ctx.fill();
+  bit(ctx, x, y, r * 0.38, '#fffff0');
+}
+
+/** Draws the sprite in three horizontal parts: the base stays, the body bobs and flaps. An attack
+ *  squashes the body, throws it back from the target, flashes at the front and leaves a puff of dust. */
 export function drawPosed(ctx: CanvasRenderingContext2D, img: HTMLImageElement, uid: number, x: number, y: number, cell: number, size: number, now: number) {
   const k = (cell * size) / 64, w = img.naturalWidth, h = img.naturalHeight;
-  const left = (x + 0.5) * cell - (w * k) / 2, top = (y + 1) * cell - h * k;
-  const cut = Math.round(h * 0.77), side = Math.round(w * 0.28);
-  const age = now - (last.get(uid)?.at ?? -1e9);
+  const cx = (x + 0.5) * cell, left = cx - (w * k) / 2, top = (y + 1) * cell - h * k;
+  const cut = Math.round(h * 0.77), side = Math.round(w * 0.28), foot = top + cut * k;
+  const shot = last.get(uid), age = now - (shot?.at ?? -1e9);
   const phase = (now / 80 + uid * 3) % 8;
-  let dy = phase >= 2 && phase < 6 ? -1 : 0, dx = 0, flap = [0, 0, 1, 0, 0, 0, -1, 0][Math.floor(phase)];
-  if (age < 100) { dy = 1; flap = 2; } // wind up
-  else if (age < 260) { dy = -2; dx = 1; flap = -2; } // release, away from nothing in particular
+  const dy = phase >= 2 && phase < 6 ? -1 : 0, flap = [0, 0, 1, 0, 0, 0, -1, 0][Math.floor(phase)];
+  const id = shot?.id ?? '', ux = shot?.ux ?? 0, uy = shot?.uy ?? 0;
+  const mirror = (ux > 0 && FACES_LEFT.test(id)) || (ux < 0 && FACES_RIGHT.test(id)) ? -1 : 1;
+  const color = id.startsWith('cannon') ? '#ffa028' : id.startsWith('arrow') ? '#fff0c8' : id ? PAL[TOWERS[id].attack === 'C' ? 'X' : TOWERS[id].attack][1] : '';
+  let sx = 1, sy = 1, back = 0;
+  if (age < CHARGE) { const t = age / CHARGE; sx = 1 + 0.18 * t; sy = 1 - 0.2 * t; back = 3 * t; }
+  else if (age < RELEASE) { sx = 0.88; sy = 1.18; back = 9; }
+  else if (age < SETTLE) { const t = 1 - (age - RELEASE) / (SETTLE - RELEASE); back = 9 * t; sy = 1 + 0.06 * t; }
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(img, 0, cut, w, h - cut, left, top + cut * k, w * k, (h - cut) * k);
-  const part = (sx: number, sw: number, move: number) =>
-    ctx.drawImage(img, sx, 0, sw, cut, left + (sx + dx) * k, top + move * k, sw * k + 0.4, cut * k + 0.4);
+
+  if (age < CHARGE) { // a ring closing in: this one is about to fire
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1, 3 * k);
+    const r = (30 - 12 * (age / CHARGE)) * k;
+    ctx.beginPath();
+    ctx.ellipse(cx, foot - 2 * k, r, r * 0.45, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.drawImage(img, 0, cut, w, h - cut, left, foot, w * k, (h - cut) * k);
+
+  const ox = -ux * back * k, oy = (dy - uy * back) * k;
   // a lifted body would leave a gap above the base: the row under the cut fills it
-  if (dy < 0) ctx.drawImage(img, 0, cut + dy, w, -dy, left, top + (cut + dy) * k, w * k, -dy * k + 0.4);
-  part(0, side, dy + flap);
-  part(side, w - 2 * side, dy);
-  part(w - side, side, dy + flap);
+  if (oy < 0) ctx.drawImage(img, 0, cut - 1, w, 1, left, foot + oy, w * k, -oy + 0.4);
+  ctx.save();
+  ctx.translate(cx + ox, foot + oy);
+  ctx.scale(mirror * sx, sy);
+  const part = (from: number, wide: number, move: number) =>
+    ctx.drawImage(img, from, 0, wide, cut, (from - w / 2) * k, (move - cut) * k, wide * k + 0.4, cut * k + 0.4);
+  part(0, side, flap);
+  part(side, w - 2 * side, 0);
+  part(w - side, side, flap);
+  ctx.restore();
+
+  if (age >= CHARGE && age < RELEASE) flash(ctx, cx + ux * 22 * k, foot - 22 * k + uy * 14 * k, (17 - (8 * (age - CHARGE)) / (RELEASE - CHARGE)) * k, color);
+  if (age >= 130 && age < 420) {
+    const t = (age - 130) / 290;
+    for (let i = 0; i < 4; i++) bit(ctx, cx - ux * (20 + t * 22) * k + (i - 1.5) * 9 * k, foot - (uy * 10 + (i % 2) * 5 + t * 10) * k, (5 - t * 3) * k, `rgba(225,220,205,${0.85 * (1 - t)})`);
+  }
 }
 
 const bit = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string) => {
@@ -115,7 +161,64 @@ const bit = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number, col
   ctx.fill();
 };
 
+// ---- the cannon and the basic owl are drawn in code, bright enough to read on a phone ----
+const HIT = 6; // impact frames, FRAME ms each
+
 /** One projectile at `u` (0 to 1) of its flight; `p` is one art pixel on screen. */
+function cannonBall(ctx: CanvasRenderingContext2D, at: (v: number) => { x: number; y: number }, u: number, p: number) {
+  const up = (v: number) => { const q = at(v); return { x: q.x, y: q.y - Math.sin(v * Math.PI) * 14 * p }; };
+  for (let i = 6; i > 0; i--) if (u - i * 0.06 > 0) { const q = up(u - i * 0.06); bit(ctx, q.x, q.y, (9 - i) * p, `rgba(235,232,222,${0.9 - i * 0.11})`); }
+  const h = up(u);
+  bit(ctx, h.x, h.y, 10 * p, '#ff9a1e');
+  bit(ctx, h.x, h.y, 8 * p, '#1e1a24');
+  bit(ctx, h.x, h.y, 6 * p, '#4a4450');
+  bit(ctx, h.x - 2 * p, h.y - 2 * p, 2 * p, '#ffe6a0');
+}
+
+function owlOrb(ctx: CanvasRenderingContext2D, at: (v: number) => { x: number; y: number }, u: number, p: number) {
+  for (let i = 6; i > 0; i--) if (u - i * 0.07 > 0) { const q = at(u - i * 0.07); bit(ctx, q.x, q.y, (10 - i) * p, `rgba(190,120,255,${0.82 - i * 0.11})`); }
+  const h = at(u);
+  bit(ctx, h.x, h.y, 11 * p, '#2a0c58');
+  bit(ctx, h.x, h.y, 9 * p, '#b070ff');
+  bit(ctx, h.x, h.y, 5 * p, '#f4e8ff');
+  for (const side of [-1, 1]) bit(ctx, h.x + side * 3.2 * p, h.y - p, 1.6 * p, '#ffd23c'); // the owl's eyes
+}
+
+function cannonHit(ctx: CanvasRenderingContext2D, x: number, y: number, i: number, p: number) {
+  if (i < 3) {
+    bit(ctx, x, y, (13 + i * 5) * p, `rgba(255,122,30,${0.94 - i * 0.16})`);
+    bit(ctx, x, y, (9 + i * 3) * p, `rgba(255,200,60,${1 - i * 0.16})`);
+    if (i < 2) bit(ctx, x, y, (7 - i * 3) * p, '#fffbe0');
+  } else for (let n = 0; n < 7; n++) {
+    const a = n * 0.9, r = (10 + i * 3) * p;
+    bit(ctx, x + Math.cos(a) * r * 0.8, y + Math.sin(a) * r * 0.6 - (i - 2) * 3 * p, (9 - i) * p * 1.2, `rgba(90,84,92,${0.9 - i * 0.12})`);
+  }
+  for (let n = 0; n < 8; n++) {
+    const a = (n * Math.PI) / 4 + 0.3, r = (10 + i * 7) * p, fall = (i / (HIT - 1)) ** 2 * 14 * p;
+    ctx.fillStyle = n % 2 ? '#4a2c14' : '#ffb030';
+    ctx.fillRect(x + Math.cos(a) * r - 2.5 * p, y + Math.sin(a) * r * 0.8 + fall - 2.5 * p, 5 * p, 5 * p);
+  }
+}
+
+function owlHit(ctx: CanvasRenderingContext2D, x: number, y: number, i: number, p: number) {
+  if (i < 2) { bit(ctx, x, y, (12 + i * 8) * p, `rgba(210,160,255,${0.9 - i * 0.35})`); bit(ctx, x, y, (6 + i * 2) * p, '#fff'); }
+  ctx.strokeStyle = '#f0dcff';
+  ctx.lineWidth = Math.max(1, (6 - i) * p);
+  for (const arm of [0, Math.PI]) {
+    ctx.beginPath();
+    ctx.ellipse(x, y, (10 + i * 5) * p, (10 + i * 5) * p * 0.8, 0, arm + i * 0.9, arm + i * 0.9 + 2.1);
+    ctx.stroke();
+  }
+  for (let n = 0; n < 6; n++) { // feathers drifting off
+    const a = (n * Math.PI) / 3 + i * 0.35, r = (8 + i * 6) * p;
+    const fx = x + Math.cos(a) * r, fy = y + Math.sin(a) * r * 0.7 + i * i * 0.6 * p;
+    ctx.fillStyle = n % 2 ? '#c894ff' : '#5a2ca0';
+    ctx.beginPath();
+    ctx.moveTo(fx, fy - 5 * p); ctx.lineTo(fx + 2.5 * p, fy); ctx.lineTo(fx, fy + 5 * p); ctx.lineTo(fx - 2.5 * p, fy);
+    ctx.fill();
+  }
+}
+
 /** Towers with no drawn projectile: an arrow, a rolling rock, or an orb in their colour. */
 function flight(ctx: CanvasRenderingContext2D, s: Shot, u: number, cell: number, p: number) {
   const attack = TOWERS[s.id].attack, pal = PAL[attack === 'C' ? 'X' : attack];
@@ -133,32 +236,35 @@ function flight(ctx: CanvasRenderingContext2D, s: Shot, u: number, cell: number,
     bit(ctx, tail.x, tail.y, 1.8 * p, '#e0453a');
     return;
   }
-  if (s.id.startsWith('cannon')) {
-    const y = head.y - Math.sin(u * Math.PI) * 14 * p;
-    bit(ctx, head.x, y, 5 * p, '#1e1a24');
-    bit(ctx, head.x, y, 4 * p, '#7c8a96');
-    bit(ctx, head.x - 1.4 * p, y - 1.4 * p, 1.6 * p, '#b8c6d0');
-    return;
-  }
+  if (s.id.startsWith('cannon')) return cannonBall(ctx, at, u, p);
+  if (s.id === 'D1') return owlOrb(ctx, at, u, p);
   for (let i = 3; i >= 1; i--) if (u - i * 0.09 > 0) { const q = at(u - i * 0.09); bit(ctx, q.x, q.y, (4 - i * 0.7) * p, pal[1]); }
   bit(ctx, head.x, head.y, 4.2 * p, pal[1]);
   bit(ctx, head.x, head.y, 2.1 * p, pal[2]);
 }
 
 /** Shots in flight, then their impact from the approved strips; towers without one get a plain burst. */
-export function drawShots(ctx: CanvasRenderingContext2D, cell: number, size: number, now: number) {
+export function drawShots(ctx: CanvasRenderingContext2D, cell: number, size: number, now: number, where: (uid: number) => { x: number; y: number } | undefined) {
   const p = (cell * size) / 64;
   shots = shots.filter((s) => {
     const age = now - s.at - 90; // the wind-up comes first
     if (age < 0) return true;
     const key = s.id.replace(/4$/, '3');
+    // the shot and its burst stay on the creep while it lives, also at 2x and 4x
+    const q = s.target === undefined ? undefined : where(s.target);
+    if (q) { s.x = q.x; s.y = q.y; }
     if (age < FLIGHT) {
-      if (AIR[key]) travel(ctx, s, key, age / FLIGHT, cell, p);
+      if (AIR[key] && key !== 'D1') travel(ctx, s, key, age / FLIGHT, cell, p);
       else if (s.id !== 'L5') flight(ctx, s, age / FLIGHT, cell, p); // the pure elephant strikes from the sky
       return true;
     }
-    const img = strip(key);
     const i = Math.floor((age - FLIGHT) / FRAME);
+    if (s.id.startsWith('cannon') || s.id === 'D1') {
+      if (i >= HIT) return false;
+      (s.id === 'D1' ? owlHit : cannonHit)(ctx, s.x * cell, s.y * cell, i, p);
+      return true;
+    }
+    const img = strip(key);
     if (img) {
       if (i >= img.naturalWidth / SIZE) return false;
       ctx.imageSmoothingEnabled = false;
@@ -222,6 +328,8 @@ export function drawCreeps(ctx: CanvasRenderingContext2D, list: CreepView[], cel
     if (old && c.hp < old.hp && now - hitAt > 420) hitAt = now;
     const hit = now - hitAt < 90;
     const frame = hit ? 8 : Math.floor(now / 100 + c.uid * 3) % 8;
+    // each creep splashes about once a second, each at its own moment
+    if (Math.floor((now + c.uid * 370) / 1200) !== Math.floor((now - 16 + c.uid * 370) / 1200)) play('swim');
     seen.set(c.uid, { key: c.key, x: c.x, y: c.y, dist: c.dist, hp: c.hp, hitAt, flip: c.right, frame, alpha: c.alpha });
     const x = c.x * cell, y = (c.y + 0.4) * cell;
     // health is the ring under the feet
@@ -242,7 +350,7 @@ export function drawCreeps(ctx: CanvasRenderingContext2D, list: CreepView[], cel
   for (const [uid, s] of seen) {
     if (alive.has(uid)) continue;
     seen.delete(uid);
-    if (s.dist < pathEnd - 0.5 && dying.length < 60) dying.push({ ...s, at: now }); // it did not walk out
+    if (s.dist < pathEnd - 0.5 && dying.length < 60) { dying.push({ ...s, at: now }); play('die'); } // it did not walk out
   }
   dying = dying.filter((s) => {
     const i = Math.floor((now - s.at) / DIE_FRAME);

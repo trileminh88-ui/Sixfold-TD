@@ -27,10 +27,10 @@ export const CYCLE: Record<Element, { beats: Element; weak: Element }> = {
 export type Trait = 'revive' | 'shield' | 'fast' | 'heal' | 'decoy';
 export const TRAIT_INFO: Record<Trait, { vi: string; en: string; help: { vi: string; en: string } }> = {
   revive: { vi: 'Sống lại 1 lần', en: 'Revives once', help: { vi: 'Bị hạ thì đứng dậy một lần với 1/3 máu.', en: 'Gets up once with a third of its health.' } },
-  shield: { vi: 'Miễn đòn 3s', en: 'Immune for 3s', help: { vi: 'Cứ 12 giây chúng bật khiên 3 giây, bắn không mất máu.', en: 'Every 12 seconds a 3 second shield blocks all damage.' } },
-  fast: { vi: 'Chạy nước rút', en: 'Sprints', help: { vi: 'Cứ 3 giây chúng chạy nhanh gấp đôi trong 1 giây.', en: 'Every 3 seconds it runs twice as fast for 1 second.' } },
-  heal: { vi: 'Chết hồi máu bầy', en: 'Heals on death', help: { vi: 'Con nào chết thì hồi 20% máu cho quái đứng gần.', en: 'A dying creep restores 20% health to those nearby.' } },
-  decoy: { vi: 'Tạo bóng giả', en: 'Makes decoys', help: { vi: 'Quái bị thương thỉnh thoảng tạo bóng giả để đỡ đạn.', en: 'A hurt creep now and then leaves a copy that draws fire.' } },
+  shield: { vi: 'Thỉnh thoảng bật khiên', en: 'Raises a shield', help: { vi: 'Cứ 12 giây chúng bật khiên 3 giây, bắn không mất máu.', en: 'Every 12 seconds a 3 second shield blocks all damage.' } },
+  fast: { vi: 'Thỉnh thoảng chạy nhanh', en: 'Speeds up at times', help: { vi: 'Cứ 3 giây chúng chạy nhanh gấp đôi trong 1 giây.', en: 'Every 3 seconds it runs twice as fast for 1 second.' } },
+  heal: { vi: 'Chết thì quái gần hồi máu', en: 'Heals creeps on death', help: { vi: 'Khi một con quái chết, quái đứng gần được hồi 20% máu.', en: 'When one dies, creeps close to it get 20% health back.' } },
+  decoy: { vi: 'Tạo phân thân', en: 'Makes copies', help: { vi: 'Con bị thương thỉnh thoảng tạo phân thân để đỡ đạn thay.', en: 'A hurt creep sometimes makes a copy that takes shots for it.' } },
 };
 export const TRAITS = {
   reviveHp: 1 / 3,
