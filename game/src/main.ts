@@ -1,14 +1,23 @@
+/// <reference types="vite/client" />
 // Browser front end: draws the engine state and turns taps into commands. Art here is temporary.
 import { CYCLE, DIFFICULTY, ELEMENTS, ELEMENT_INFO, LENGTHS, RULES, TRAIT_INFO, type Armor, type Attack, type Difficulty, type Element, type LeakRule, type Length, type Trait } from './data.ts';
 import * as E from './engine.ts';
 import { TOWERS, UPGRADES, upgradePrice } from './towers.ts';
 import './style.css';
+import iconL from './icons/el-light.png';
+import iconD from './icons/el-dark.png';
+import iconW from './icons/el-water.png';
+import iconF from './icons/el-fire.png';
+import iconN from './icons/el-nature.png';
+import iconE from './icons/el-earth.png';
+
+const ICON: Record<Element, string> = { L: iconL, D: iconD, W: iconW, F: iconF, N: iconN, E: iconE };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('c');
-const board = $('board');
+const app = $('app');
 const ctx = canvas.getContext('2d')!;
-const panel = $('panel');
+const ui = { top: $('top'), dock: $('dock'), sheet: $('sheet'), screen: $('screen') };
 
 type Lang = 'vi' | 'en';
 type Setup = { difficulty: Difficulty; leak: LeakRule; length: Length; randomElements: boolean; randomWaves: boolean };
@@ -20,7 +29,6 @@ let selected: number | null = null; // uid of the tower tapped
 let moving = false;
 let speed = 1;
 let paused = false;
-let shown = '';
 let armed: string | null = null; // tower picked from the build list, waiting to be placed
 /** An ongoing press that previews a placement. `cell` is null when off the map. */
 let drag: { id: string; pointer: number; cell: { x: number; y: number } | null; sx: number; sy: number; moved: boolean; fromList: boolean } | null = null;
@@ -34,98 +42,159 @@ const elementName = (e: Element) => ELEMENT_INFO[e][lang];
 const armorName = (a: Armor) => (a === 'C' ? T('Tổng hợp', 'Composite') : elementName(a));
 const towerName = (id: string) => `${TOWERS[id][lang]}${Object.hasOwn(TOWERS, id.replace(/\d+$/, '2')) ? ` ${ROMAN[TOWERS[id].tier]}` : ''}`;
 const dot = (color: string) => `<span class="dot" style="background:${color}"></span>`;
-const dots = (id: string) => (TOWERS[id].elements.length ? TOWERS[id].elements.map((e) => dot(ELEMENT_INFO[e].color)).join('') : dot(GREY));
+const icon = (e: Element) => `<img class="el" src="${ICON[e]}" alt="${elementName(e)}">`;
+const icons = (id: string) => TOWERS[id].elements.map(icon).join('');
+/** Temporary tower art, the same shape as on the board: one slice per element and the first letter. */
+function badge(id: string) {
+  const colors = TOWERS[id].elements.length ? TOWERS[id].elements.map((e) => ELEMENT_INFO[e].color) : [GREY];
+  const slices = colors.map((c, i) => `${c} ${(i / colors.length) * 360}deg ${((i + 1) / colors.length) * 360}deg`).join(',');
+  return `<span class="badge" style="background:conic-gradient(${slices})">${TOWERS[id][lang][0]}</span>`;
+}
 const btn = (act: string, label: string, opts: { off?: boolean; on?: boolean; cls?: string } = {}) =>
   `<button data-act="${act}" class="${opts.cls ?? ''}" ${opts.off ? 'disabled' : ''} ${opts.on === undefined ? '' : `aria-pressed="${opts.on}"`}>${label}</button>`;
 const langButtons = () => btn('lang:vi', 'Tiếng Việt', { on: lang === 'vi' }) + btn('lang:en', 'English', { on: lang === 'en' });
 
-function waveText(g: E.Game, wave: number) {
-  const w = E.waveOf(g, wave);
-  return `${T('giáp', 'armour')} ${armorName(w.armor)}${w.trait ? `, ${TRAIT_INFO[w.trait][lang].toLowerCase()}` : ''}`;
-}
+// ---- What is open on screen ----
+let building = false; // the build tray
+let help = false;
+let info: 'now' | 'next' | null = null; // the wave explanation card
+let choice: string | null = null; // upgrade highlighted in the tree
+let quitAsked = false;
+let sellAsked = false;
+let leftHand = false;
+try { leftHand = localStorage.getItem('sixfold-side') === 'left'; } catch { /* storage can be blocked */ }
+let toast: { title: string; text: string; until: number } | null = null;
+const told = new Set<string>(); // notices already shown this game
+
+const counter = (a: Armor) => ELEMENTS.find((e) => CYCLE[e].beats === a)!;
+const tint = (e: Element) => `<b style="color:${ELEMENT_INFO[e].color}">${icon(e)} ${elementName(e)}</b>`;
+const armorTag = (a: Armor) => (a === 'C' ? `<b>${T('Giáp', 'Armour')} ${armorName(a)}</b>` : `<b style="color:${ELEMENT_INFO[a].color}">${icon(a)} ${T(`Giáp ${elementName(a)}`, `${elementName(a)} armour`)}</b>`);
 
 function counterHint(a: Armor) {
   if (a === 'C') return T('Đòn nguyên tố chỉ gây 80%.', 'Elemental attacks deal 80%.');
-  const best = ELEMENTS.find((e) => CYCLE[e].beats === a)!;
-  const bad = ELEMENTS.find((e) => CYCLE[e].weak === a)!;
-  return `${elementName(best)} ×2, ${elementName(bad)} ×0${T(',', '.')}5.`;
+  return `${tint(counter(a))} ${T('bắn đau gấp đôi.', 'deals double damage.')}`;
 }
 
-function towerHtml(g: E.Game, t: E.Tower): string {
-  const def = TOWERS[t.id];
-  const splash = def.splash ? T(', nổ lan', ', splash') : '';
-  let html = `<p>${dots(t.id)}<b>${towerName(t.id)}</b> · ${Math.round(def.dps)} ${T('sát thương/giây', 'damage/s')}${splash}. ${def.desc?.[lang] ?? ''}</p><div class="row">`;
-  html += btn('close', '✕');
-  html += btn('sell', `${T('Bán', 'Sell')} +${E.sellValue(g, t)}`);
-  if (def.skill?.t === 'reload') html += btn('reload', `${T('Nạp đạn', 'Reload')} ${t.ammo}/${def.skill.shots}`, { off: t.ammo >= def.skill.shots });
-  if (def.skill?.t === 'move') html += btn('move', t.moveWait > 0 ? T('Đang hồi', 'Cooling down') : moving ? T('Chạm ô muốn tới', 'Tap a new cell') : T('Di chuyển', 'Move'), { off: t.moveWait > 0, on: moving });
-  html += '</div><div class="row">';
-  for (const o of E.optionsFor(g, t.id)) {
-    const need = o.missing.map((m) => `${elementName(m.element)} ${m.level}`).join(', ');
-    html += btn(`up:${o.id}`, `${dots(o.id)}${towerName(o.id)} ${o.price}${need ? `<small> · ${T('cần', 'needs')} ${need}</small>` : ''}`, { off: !!need || g.gold < o.price });
-  }
-  return `${html}</div>`;
+function infoHtml(g: E.Game, wave: number) {
+  const w = E.waveOf(g, wave), trait = w.trait ? TRAIT_INFO[w.trait] : null;
+  return `<div class="card"><h3>${T('Đợt', 'Wave')} ${wave}${trait ? `: ${trait[lang]}` : ''}</h3>${trait ? `<p>${trait.help[lang]}</p>` : ''}<p>${armorTag(w.armor)}. ${counterHint(w.armor)}</p></div>`;
 }
 
-function buildHtml(g: E.Game): string {
-  const ids = UPGRADES[''].filter((id) => E.unlocked(g, id));
-  let html = `<div class="row">${ids.map((id) => {
+function topHtml(g: E.Game) {
+  const w = E.waveOf(g), next = g.wave < E.totalWaves(g) ? E.waveOf(g, g.wave + 1) : null;
+  const second = w.trait ? TRAIT_INFO[w.trait][lang] : w.armor === 'C' ? T('Đòn nguyên tố 80%', 'Elements deal 80%') : `${T('Khắc', 'Use')}: ${elementName(counter(w.armor))}`;
+  return `<div class="chips"><span><small>${T('Đợt', 'Wave')}</small><b class="gold">${g.wave}/${E.totalWaves(g)}</b></span>
+    <span><small>${T('Mạng', 'Lives')}</small><b>${g.lives}</b></span>
+    <span><small>${T('Vàng', 'Gold')} · ${T('lãi', 'rate')} ${Math.round(E.interestRate(g) * 100)}%</small><b>${g.gold}</b></span>
+    <button data-act="help" class="help" aria-label="${T('Cách chơi', 'How to play')}" aria-pressed="${help}">?</button></div>
+    <div class="strip"><button data-act="info:now" class="now" style="border-color:${colorOf(w.armor)}">${armorTag(w.armor)}<span>${second} ⓘ</span></button>
+    ${next ? `<button data-act="info:next" class="next"><small>${T('Tiếp', 'Next')} ${g.wave + 1}</small>${armorTag(next.armor)}<span>${next.trait ? TRAIT_INFO[next.trait][lang] : ''}</span></button>` : ''}</div>
+    ${info && (info === 'now' || next) ? infoHtml(g, g.wave + (info === 'next' ? 1 : 0)) : toast ? `<div class="card toast"><h3>${toast.title}</h3><p>${toast.text}</p></div>` : ''}`;
+}
+
+/** Notices that appear by themselves for a few seconds; the game keeps running. */
+function notices(g: E.Game, now: number) {
+  const say = (key: string, title: string, text: string) => {
+    if (told.has(key)) return;
+    told.add(key);
+    toast = { title, text, until: now + 6000 };
+  };
+  const trait = E.waveOf(g).trait;
+  if (trait) say(`trait:${trait}`, `${T('Quái mới', 'New creep')}: ${TRAIT_INFO[trait][lang]}`, TRAIT_INFO[trait].help[lang]);
+  if (g.wave === 1) say('first', T('Chưa có nguyên tố', 'No element yet'), T(`Nguyên tố đầu tiên đến sau đợt ${RULES.pickEvery}.`, `The first element comes after wave ${RULES.pickEvery}.`));
+  if (g.config.randomElements && g.phase === 'prep' && g.wave > 1 && (g.wave - 1) % RULES.pickEvery === 0 && g.lastSummon === 'interest')
+    say(`interest:${g.wave}`, T('Được tăng lãi', 'Interest went up'), T('Lần này không có hộ vệ.', 'No guardian this time.'));
+  const boss = g.creeps.find((c) => c.boss);
+  if (boss?.boss) say(`boss:${boss.uid}`, T(`Hộ vệ ${elementName(boss.boss)} đã ra sân`, `The ${elementName(boss.boss)} guardian is out`), T('Hạ được thì nhận cấp nguyên tố.', 'Kill it to earn the element level.'));
+  if (toast && now > toast.until) toast = null;
+}
+
+const levelsHtml = (g: E.Game) => ELEMENTS.filter((e) => g.levels[e] > 0).map((e) => `<span>${icon(e)} ${g.levels[e]}</span>`).join('') || `<span class="dim">${T('chưa có nguyên tố', 'no elements yet')}</span>`;
+
+function dockHtml(g: E.Game) {
+  const spare = Math.floor(g.gold / upgradePrice('', 'arrow1'));
+  const remind = g.phase === 'prep' && g.wave <= RULES.earlyHp.length && spare > 0;
+  const calls = [...new Set(g.waiting)].map((x) => `<button data-act="call:${x}" class="boss">${icon(x)} ${T('Gọi hộ vệ', 'Summon')} ${elementName(x)}</button>`).join('');
+  const main = g.phase === 'prep'
+    ? `<button data-act="start" class="go">${T('Gọi đợt', 'Call wave')} ${g.wave}${remind ? `<small>${T(`còn ${g.gold} vàng`, `${g.gold} gold left`)}</small>` : ''}</button>`
+    : `<span class="left">${T('Đợt', 'Wave')} ${g.wave}<small>${T('còn', 'left')} ${g.toSpawn + g.creeps.filter((c) => !c.boss && !c.decoy).length} ${T('quái', 'creeps')}</small></span>`;
+  return `${calls}<div class="pair"><button data-act="pause" aria-label="${T('Tạm dừng', 'Pause')}" aria-pressed="${paused}">${paused ? '▶' : '❚❚'}</button><button data-act="speed" aria-label="${T('Tốc độ', 'Speed')}">${speed}×</button></div>
+    <div class="pair">${main}<button data-act="build" class="build" aria-pressed="${building}">${T('Xây', 'Build')}</button></div>`;
+}
+
+function trayHtml(g: E.Game) {
+  const slots = UPGRADES[''].filter((id) => E.unlocked(g, id)).map((id) => {
     const cost = upgradePrice('', id);
-    return `<button data-tower="${id}" aria-pressed="${armed === id}" ${g.gold < cost ? 'disabled' : ''}>${dots(id)}${towerName(id)} ${cost}</button>`;
-  }).join('')}</div>`;
-  if (armed) html += `<p><b>${towerName(armed)}</b>: ${TOWERS[armed].desc?.[lang] ?? ''} ${T('Chạm ô để xây, xây liên tiếp được. Chạm lại tên trụ để thôi.', 'Tap cells to build, one after another. Tap the tower name again to stop.')}</p>`;
-  else if (!g.waiting.length) html += `<p>${T('Chọn trụ rồi chạm ô để xây. Chạm trụ đã xây để nâng cấp.', 'Pick a tower, then tap a cell. Tap a built tower to upgrade it.')}${g.lastInterest ? ` ${T('Lãi vừa nhận', 'Interest received')}: ${g.lastInterest}.` : ''}</p>`;
-  return html;
+    return `<button data-tower="${id}" class="slot" aria-pressed="${armed === id}" ${g.gold < cost ? 'disabled' : ''}>${badge(id)}<b>${towerName(id)}</b><small>${cost}</small></button>`;
+  }).join('');
+  const note = armed ? `<p class="note"><b>${towerName(armed)}</b>: ${TOWERS[armed].desc?.[lang] ?? ''} ${T('Chạm ô để xây.', 'Tap a cell to build.')}</p>` : '';
+  return `${note}<div class="tray"><div class="slots">${slots}</div><button data-act="build" class="x" aria-label="${T('Đóng', 'Close')}">✕</button></div>`;
 }
 
-function panelHtml(): string {
+/** The tower's sheet: upgrades branch upward from the tower as it is now. */
+function towerHtml(g: E.Game, t: E.Tower) {
+  if (moving) return `<div class="bar"><b>${T('Chạm ô muốn dời tới', 'Tap the new cell')}</b><button data-act="move">${T('Thôi', 'Cancel')}</button></div>`;
+  const def = TOWERS[t.id];
+  const options = E.optionsFor(g, t.id);
+  const pickd = options.find((o) => o.id === choice);
+  const ready = pickd && !pickd.missing.length && g.gold >= pickd.price;
+  const need = (o: (typeof options)[number]) => o.missing.map((m) => `${elementName(m.element)} ${m.level}`).join(', ');
+  const nodes = options.map((o) => `<button data-act="choose:${o.id}" class="node${o.missing.length ? ' off' : ''}" aria-pressed="${o === pickd}">${badge(o.id)}<b>${towerName(o.id)}</b><span>${icons(o.id)}</span><small>${o.missing.length ? `<em>${T('thiếu', 'needs')} ${need(o)}</em>` : o === pickd && ready ? `<strong>${T('chạm lần nữa', 'tap again')} · ${o.price}</strong>` : o.price}</small></button>`).join('');
+  const acts = [
+    def.skill?.t === 'reload' ? `<button data-act="reload" ${t.ammo >= def.skill.shots ? 'disabled' : ''}>${T('Nạp đạn', 'Reload')} ${t.ammo}/${def.skill.shots}</button>` : '',
+    def.skill?.t === 'move' ? `<button data-act="move" ${t.moveWait > 0 ? 'disabled' : ''}>${t.moveWait > 0 ? T('Đang hồi', 'Cooling down') : T('Dời trụ', 'Move tower')}</button>` : '',
+    `<button data-act="sell"${sellAsked ? ' class="danger"' : ''}>${T('Bán', 'Sell')} +${E.sellValue(g, t)}${sellAsked ? `?<small>${T('chạm lần nữa', 'tap again')}</small>` : ''}</button>`,
+  ].join('');
+  return `<div class="sheet"><header class="levels"><small>${T('Nguyên tố', 'Elements')}</small>${levelsHtml(g)}<button data-act="close" class="x" aria-label="${T('Đóng', 'Close')}">✕</button></header>
+    <div class="body">${nodes ? `<div class="tree">${nodes}</div><div class="link"></div>` : ''}
+    <div class="me">${badge(t.id)}<div><b>${towerName(t.id)}</b> ${icons(t.id)}<small>${Math.round(def.dps)} ${T('sát thương/giây', 'damage/s')}${def.splash ? T(', nổ lan', ', splash') : ''}. ${def.desc?.[lang] ?? ''}</small></div></div>
+    ${pickd ? `<p class="note"><b>${towerName(pickd.id)}</b>: ${TOWERS[pickd.id].desc?.[lang] ?? ''}${pickd.missing.length ? ` <em>${T('Cần', 'Needs')} ${need(pickd)}.</em>` : g.gold < pickd.price ? ` <em>${T('Chưa đủ vàng.', 'Not enough gold.')}</em>` : ''}</p>` : options.length ? `<p class="note">${T('Chạm một nhánh để xem, chạm lần nữa để nâng cấp.', 'Tap a branch to read it, tap again to upgrade.')}</p>` : ''}</div>
+    <div class="acts">${acts}</div></div>`;
+}
+
+function helpHtml(g: E.Game) {
+  return `<div class="sheet"><header class="levels"><b>${T('Cách chơi', 'How to play')}</b><button data-act="help" class="x" aria-label="${T('Đóng', 'Close')}">✕</button></header><div class="body">
+    <p>${T('Bấm Xây, chọn trụ rồi chạm ô cỏ. Chạm trụ đã xây để nâng cấp hoặc bán. Đừng để quái đi hết đường.', 'Press Build, pick a tower and tap a grass cell. Tap a built tower to upgrade or sell it. Do not let creeps reach the end.')}</p>
+    <p>${T('Khắc chế, bắn đau gấp đôi', 'Each element deals double damage to the next')}:<br>${ELEMENTS.map((e) => `<span class="nowrap">${tint(e)} → ${armorName(CYCLE[e].beats)}</span>`).join(' · ')}</p>
+    <p class="levels">${T('Đang có', 'You have')}: ${levelsHtml(g)}</p>
+    <div class="row">${langButtons()}</div>
+    <div class="row">${btn('side:right', T('Nút bên phải', 'Buttons right'), { on: !leftHand })}${btn('side:left', T('Nút bên trái', 'Buttons left'), { on: leftHand })}</div>
+    <div class="row">${btn('menu', quitAsked ? T('Chạm lần nữa để thoát ván', 'Tap again to quit') : T('Thoát ván', 'Quit game'), { cls: 'danger' })}</div></div></div>`;
+}
+
+function sheetHtml(g: E.Game) {
+  if (g.phase !== 'prep' && g.phase !== 'wave') return '';
+  const tower = g.towers.find((t) => t.uid === selected);
+  return help ? helpHtml(g) : tower ? towerHtml(g, tower) : building ? trayHtml(g) : '';
+}
+
+/** Start, element pick and end screens. */
+function screenHtml() {
   const g = game;
+  const group = (label: string, body: string) => `<p>${label}</p><div class="row">${body}</div>`;
   if (!g) {
-    return `<h2>Sixfold TD</h2><div class="row">${langButtons()}</div>
-      <p>${T('Độ dài', 'Length')}</p><div class="row">${(Object.keys(LENGTHS) as Length[]).map((l) => btn(`len:${l}`, LENGTHS[l][lang], { on: l === setup.length })).join('')}</div>
-      <p>${T('Độ khó', 'Difficulty')}</p><div class="row">${(Object.keys(DIFFICULTY) as Difficulty[]).map((d) => btn(`diff:${d}`, DIFFICULTY[d][lang], { on: d === setup.difficulty })).join('')}</div>
-      <p>${T('Quái đi hết đường thì mất 1 mạng và…', 'A creep that gets through costs 1 life and…')}</p><div class="row">${btn('leak:remove', T('biến mất', 'is gone'), { on: setup.leak === 'remove' })}${btn('leak:loop', T('đi lại từ đầu', 'walks again'), { on: setup.leak === 'loop' })}</div>
-      <p>${T('Nguyên tố', 'Elements')}</p><div class="row">${btn('el:random', T('ngẫu nhiên', 'random'), { on: setup.randomElements })}${btn('el:pick', T('tự chọn', 'pick'), { on: !setup.randomElements })}</div>
-      <p>${T('Thứ tự đợt', 'Wave order')}</p><div class="row">${btn('order:random', T('ngẫu nhiên', 'random'), { on: setup.randomWaves })}${btn('order:fixed', T('cố định', 'fixed'), { on: !setup.randomWaves })}</div>
-      <div class="row">${btn('new', T('Bắt đầu', 'Start'), { cls: 'go' })}</div>`;
+    return `<div class="page"><h1>Sixfold TD</h1><div class="row">${langButtons()}</div>
+      ${group(T('Độ dài', 'Length'), (Object.keys(LENGTHS) as Length[]).map((l) => btn(`len:${l}`, LENGTHS[l][lang], { on: l === setup.length })).join(''))}
+      ${group(T('Độ khó', 'Difficulty'), (Object.keys(DIFFICULTY) as Difficulty[]).map((d) => btn(`diff:${d}`, DIFFICULTY[d][lang], { on: d === setup.difficulty })).join(''))}
+      ${group(T('Quái đi hết đường thì mất 1 mạng và…', 'A creep that gets through costs 1 life and…'), btn('leak:remove', T('biến mất', 'is gone'), { on: setup.leak === 'remove' }) + btn('leak:loop', T('đi lại từ đầu', 'walks again'), { on: setup.leak === 'loop' }))}
+      ${group(T('Nguyên tố', 'Elements'), btn('el:random', T('ngẫu nhiên', 'random'), { on: setup.randomElements }) + btn('el:pick', T('tự chọn', 'pick'), { on: !setup.randomElements }))}
+      ${group(T('Thứ tự đợt', 'Wave order'), btn('order:random', T('ngẫu nhiên', 'random'), { on: setup.randomWaves }) + btn('order:fixed', T('cố định', 'fixed'), { on: !setup.randomWaves }))}
+      <div class="row">${btn('new', T('Bắt đầu', 'Start'), { cls: 'go wide' })}</div></div>`;
   }
   if (g.phase === 'won' || g.phase === 'lost') {
-    return `<h2>${g.phase === 'won' ? T('Thắng!', 'Victory!') : T('Thua', 'Defeat')}</h2><p>${T('Đợt', 'Wave')} ${g.wave}/${E.totalWaves(g)}, ${T('còn', 'with')} ${g.lives} ${T('mạng', 'lives')}.</p><div class="row">${btn('menu', T('Ván mới', 'New game'), { cls: 'go' })}</div>`;
+    return `<div class="page"><h1>${g.phase === 'won' ? T('Thắng!', 'Victory!') : T('Thua', 'Defeat')}</h1><p>${T('Đợt', 'Wave')} ${g.wave}/${E.totalWaves(g)}, ${T('còn', 'with')} ${g.lives} ${T('mạng', 'lives')}.</p><div class="row">${btn('menu', T('Ván mới', 'New game'), { cls: 'go wide' })}</div></div>`;
   }
   if (g.phase === 'pick') {
-    return `<h2>${T('Chọn 1: thêm cấp nguyên tố hoặc tăng lãi', 'Pick one: an element level or more interest')}</h2>
-      <p>${T('Hạ hộ vệ nguyên tố mới được cấp.', 'Kill its guardian to earn the level.')} ${T('Đợt', 'Wave')} ${g.wave}: ${waveText(g, g.wave)}.</p><div class="row">${ELEMENTS.map((e) =>
-        btn(`pick:${e}`, `${dot(ELEMENT_INFO[e].color)}${elementName(e)} ${E.pledged(g, e)}→${Math.min(E.pledged(g, e) + 1, RULES.maxElementLevel)}`, { off: E.pledged(g, e) >= RULES.maxElementLevel })).join('')}${btn('pick:interest', T('Lãi +2%', 'Interest +2%'))}</div>`;
+    return `<div class="page low"><h2>${T('Chọn 1: cấp nguyên tố hoặc tăng lãi', 'Pick one: an element level or more interest')}</h2>
+      <p>${T('Hạ hộ vệ nguyên tố mới được cấp.', 'Kill its guardian to earn the level.')} ${T('Đợt', 'Wave')} ${g.wave}: ${armorTag(E.waveOf(g).armor)}.</p><div class="row">${ELEMENTS.map((e) =>
+        btn(`pick:${e}`, `${icon(e)} ${elementName(e)} ${E.pledged(g, e)}→${Math.min(E.pledged(g, e) + 1, RULES.maxElementLevel)}`, { off: E.pledged(g, e) >= RULES.maxElementLevel })).join('')}${btn('pick:interest', T('Lãi +2%', 'Interest +2%'))}</div></div>`;
   }
-
-  const armor = E.armorOf(g);
-  const tower = g.towers.find((t) => t.uid === selected);
-  const boss = g.creeps.find((c) => c.boss)?.boss;
-  const hasElement = !!boss || g.waiting.length > 0 || ELEMENTS.some((e) => g.levels[e] > 0);
-  const news = [
-    boss ? `<b>${T(`Hộ vệ ${elementName(boss)} đang đi: hạ để nhận cấp.`, `The ${elementName(boss)} guardian is out: kill it to earn the level.`)}</b>` : '',
-    g.config.randomElements && g.phase === 'prep' && g.wave > 1 && (g.wave - 1) % RULES.pickEvery === 0 && g.lastSummon === 'interest' ? `<b>${T('Được tăng lãi.', 'Interest went up.')}</b>` : '',
-    g.wave === 1 ? `<b>${T(`Nguyên tố đầu tiên sau đợt ${RULES.pickEvery}.`, `First element after wave ${RULES.pickEvery}.`)}</b>` : '',
-    `${T('Đợt', 'Wave')} ${g.wave}: ${waveText(g, g.wave)}.`,
-    hasElement ? counterHint(armor) : '',
-    g.wave < E.totalWaves(g) ? `${T('Đợt sau', 'Next')}: ${waveText(g, g.wave + 1)}.` : '',
-  ].filter(Boolean).join(' ');
-  // With a tower selected, its details take the place of the wave hint so the buttons stay on screen.
-  // In the opening, gold left unspent is the usual way to lose.
-  const spare = Math.floor(g.gold / upgradePrice('', 'arrow1'));
-  const remind = g.phase === 'prep' && g.wave <= RULES.earlyHp.length && spare > 0
-    ? `<p class="warn">${T(`Còn ${g.gold} vàng, đủ ${spare} trụ Cung. Xây thêm rồi hãy gọi đợt.`, `${g.gold} gold left, enough for ${spare} Arrow towers. Build before calling the wave.`)}</p>` : '';
-  let html = `${tower ? '' : `${remind}<p>${dot(colorOf(armor))}${news}</p>`}<div class="row">`;
-  if (g.phase === 'prep') html += btn('start', `${T('Gọi đợt', 'Call wave')} ${g.wave}`, { cls: 'go' });
-  if (E.active(g)) html += btn('pause', paused ? T('Tiếp tục', 'Resume') : T('Tạm dừng', 'Pause'));
-  html += [...new Set(g.waiting)].map((x) => btn(`call:${x}`, `${dot(ELEMENT_INFO[x].color)}${T('Gọi hộ vệ', 'Summon guardian')} ${elementName(x)}`)).join('');
-  html += [1, 2, 4].map((s) => btn(`speed:${s}`, `${s}×`, { on: speed === s })).join('') + btn('menu', T('Thoát', 'Quit')) + '</div>';
-  return html + (tower ? towerHtml(g, tower) : buildHtml(g));
+  return '';
 }
 
-const deselect = () => { selected = null; moving = false; };
+const deselect = () => { selected = null; moving = false; choice = null; sellAsked = false; };
 
-panel.addEventListener('click', (ev) => {
+app.addEventListener('click', (ev) => {
   const el = (ev.target as HTMLElement).closest('button');
   if (!el) return;
   if (el.dataset.tower) {
@@ -135,28 +204,53 @@ panel.addEventListener('click', (ev) => {
   }
   const [act, arg] = el.dataset.act!.split(':');
   const g = game;
+  if (act !== 'menu') quitAsked = false;
+  if (act !== 'sell') sellAsked = false;
   if (act === 'lang') {
     lang = arg as Lang;
     try { localStorage.setItem('sixfold-lang', lang); } catch { /* not kept */ }
+    toast = null;
+  } else if (act === 'side') {
+    leftHand = arg === 'left';
+    try { localStorage.setItem('sixfold-side', arg); } catch { /* not kept */ }
   } else if (act === 'len') setup.length = arg as Length;
   else if (act === 'diff') setup.difficulty = arg as Difficulty;
   else if (act === 'leak') setup.leak = arg as LeakRule;
   else if (act === 'el') setup.randomElements = arg === 'random';
   else if (act === 'order') setup.randomWaves = arg === 'random';
-  else if (act === 'new') { game = E.createGame({ ...setup, seed: Math.floor(Math.random() * 2 ** 31) }); deselect(); armed = null; paused = false; }
-  else if (act === 'menu') { game = null; deselect(); armed = null; }
-  else if (act === 'speed') speed = Number(arg);
+  else if (act === 'new') { game = E.createGame({ ...setup, seed: Math.floor(Math.random() * 2 ** 31) }); reset(); }
+  else if (act === 'menu') {
+    if (g && (g.phase === 'prep' || g.phase === 'wave') && !quitAsked) quitAsked = true;
+    else { game = null; reset(); }
+  } else if (act === 'speed') speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;
   else if (act === 'pause') paused = !paused;
+  else if (act === 'help') { help = !help; info = null; deselect(); }
+  else if (act === 'info') { info = info === arg ? null : (arg as 'now' | 'next'); toast = null; }
+  else if (act === 'build') { building = !building; armed = null; help = false; info = null; deselect(); }
   else if (act === 'close') deselect();
   else if (act === 'move') moving = !moving;
   else if (!g) return;
+  else if (act === 'choose') {
+    // The first tap shows the branch, the second one upgrades.
+    const tower = g.towers.find((t) => t.uid === selected);
+    if (choice === arg && tower && E.apply(g, { t: 'upgrade', uid: tower.uid, id: arg })) choice = null;
+    else choice = arg;
+  }
   else if (act === 'pick') E.apply(g, { t: 'pick', choice: arg as Element | 'interest' });
-  else if (act === 'start') { paused = false; E.apply(g, { t: 'start' }); }
+  else if (act === 'start') { paused = false; info = null; E.apply(g, { t: 'start' }); }
   else if (act === 'call') { paused = false; E.apply(g, { t: 'call', element: arg as Element }); }
-  else if (selected !== null && act === 'up') E.apply(g, { t: 'upgrade', uid: selected, id: arg });
-  else if (selected !== null && act === 'sell') { E.apply(g, { t: 'sell', uid: selected }); deselect(); }
+  else if (selected !== null && act === 'sell') {
+    if (!sellAsked) sellAsked = true;
+    else { E.apply(g, { t: 'sell', uid: selected }); deselect(); }
+  }
   else if (selected !== null && act === 'reload') E.apply(g, { t: 'reload', uid: selected });
 });
+
+function reset() {
+  deselect();
+  armed = null; paused = false; building = false; help = false; info = null; toast = null; quitAsked = false;
+  told.clear();
+}
 
 function arm(id: string) {
   armed = armed === id ? null : id;
@@ -193,7 +287,7 @@ function startDrag(ev: PointerEvent, id: string, fromList: boolean) {
   drag = { id, pointer: ev.pointerId, cell: fromList ? null : cellAt(ev, false), sx: ev.clientX, sy: ev.clientY, moved: false, fromList };
 }
 
-panel.addEventListener('pointerdown', (ev) => {
+ui.sheet.addEventListener('pointerdown', (ev) => {
   const el = (ev.target as HTMLElement).closest('button');
   if (el?.dataset.tower && !el.disabled && !drag) startDrag(ev, el.dataset.tower, true);
 });
@@ -204,12 +298,16 @@ canvas.addEventListener('pointerdown', (ev) => {
     const to = cellAt(ev, false);
     if (to && E.apply(game, { t: 'move', uid: selected, ...to })) { moving = false; return; }
   }
+  info = null;
+  help = false;
   // While placing, only a press right on a tower selects it; otherwise its neighbours could not be filled.
   const at = cellAt(ev, false);
   const tower = armed ? at && E.towerAt(game, at.x, at.y) : towerNear(ev);
   if (tower) {
     armed = null;
     moving = false;
+    choice = null;
+    sellAsked = false;
     selected = selected === tower.uid ? null : tower.uid;
   } else if (armed) startDrag(ev, armed, false);
   else deselect();
@@ -280,9 +378,11 @@ function drawTower(t: E.Tower, cell: number) {
 const TRAIT_MARK: Record<Trait, string> = { revive: '+', shield: '', fast: '»', heal: '♥', decoy: '?' };
 
 function draw() {
-  // The map keeps its shape and fills whatever room the panel leaves.
-  const box = board.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
-  const w = Math.floor(Math.min(box.width, (box.height * E.COLS) / E.ROWS));
+  // The board takes the whole screen below the chips; the controls float over its lower edge.
+  const ratio = window.devicePixelRatio || 1;
+  const top = game ? ui.top.querySelector('.strip')?.getBoundingClientRect().bottom ?? 0 : 0;
+  const room = app.clientHeight - top - 4;
+  const w = Math.floor(Math.min(app.clientWidth, (room * E.COLS) / E.ROWS));
   const cell = w / E.COLS;
   if (canvas.width !== Math.round(w * ratio)) {
     canvas.width = Math.round(w * ratio);
@@ -290,13 +390,19 @@ function draw() {
     canvas.style.width = `${w}px`;
     canvas.style.height = `${cell * E.ROWS}px`;
   }
+  // If a sheet would hide the chosen tower, the board slides up.
+  const chosenTower = game?.towers.find((t) => t.uid === selected);
+  const sheet = ui.sheet.firstElementChild;
+  const hidden = chosenTower && sheet && !moving ? top + (chosenTower.y + 4) * cell - sheet.getBoundingClientRect().top : 0;
+  canvas.style.left = `${(app.clientWidth - w) / 2}px`;
+  canvas.style.top = `${top + 4 - Math.max(0, hidden)}px`;
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.fillStyle = '#141a22';
+  ctx.fillStyle = '#17120e';
   ctx.fillRect(0, 0, w, cell * E.ROWS);
   for (let y = 0; y < E.ROWS; y++)
     for (let x = 0; x < E.COLS; x++) {
       if (!E.canBuildOn(x, y)) continue;
-      ctx.fillStyle = (x + y) % 2 ? '#27402f' : '#2b4634';
+      ctx.fillStyle = (x + y) % 2 ? '#243a2b' : '#2a4432';
       ctx.fillRect(x * cell, y * cell, cell + 0.5, cell + 0.5);
     }
   const lane = (width: number, color: string) => {
@@ -311,8 +417,8 @@ function draw() {
     }
     ctx.stroke();
   };
-  lane(2, '#2a2620');
-  lane(1, '#4a4034');
+  lane(2, '#2a241c');
+  lane(1, '#4a4033');
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = `600 ${cell * 0.7}px system-ui`;
@@ -401,22 +507,27 @@ function frame(now: number) {
     bank -= RULES.tick;
   }
   document.documentElement.lang = lang;
-  $('l-wave').textContent = T('Đợt', 'Wave');
-  $('l-lives').textContent = T('Mạng', 'Lives');
-  $('l-gold').textContent = T('Vàng', 'Gold');
-  $('l-rate').textContent = T('Lãi/đợt', 'Interest');
-  $('h-wave').textContent = game ? `${game.wave}/${E.totalWaves(game)}` : '–';
-  $('h-lives').textContent = game ? String(game.lives) : '–';
-  $('h-gold').textContent = game ? String(game.gold) : '–';
-  $('h-rate').textContent = game ? `${Math.round(E.interestRate(game) * 100)}%` : '–';
-  if (game && game.phase !== 'prep' && game.phase !== 'wave') { drag = null; armed = null; deselect(); }
+  if (game && game.phase !== 'prep' && game.phase !== 'wave') { drag = null; armed = null; help = false; info = null; deselect(); }
+  if (game && (game.phase === 'prep' || game.phase === 'wave')) notices(game, now);
   canvas.style.touchAction = armed || moving ? 'none' : 'manipulation';
-  panel.classList.toggle('menu', !game || game.phase === 'pick'); // start and pick screens need more room than the in-game bar
-  const html = panelHtml();
+  const screen = screenHtml();
+  const inMatch = game && game.phase !== 'won' && game.phase !== 'lost';
+  show(ui.top, inMatch ? topHtml(game!) : '');
   // The list is not rebuilt under a finger that is dragging from it.
-  if (!drag && html !== shown) panel.innerHTML = shown = html;
+  if (!drag) show(ui.sheet, inMatch ? sheetHtml(game!) : '');
+  const open = ui.sheet.firstElementChild;
+  ui.dock.className = leftHand ? 'left' : '';
+  show(ui.dock, inMatch && game!.phase !== 'pick' && (!open || open.classList.contains('note') || open.classList.contains('tray') || open.classList.contains('bar')) ? dockHtml(game!) : '');
+  ui.dock.style.bottom = open ? `${ui.sheet.offsetHeight + 8}px` : '';
+  show(ui.screen, screen);
   draw();
   requestAnimationFrame(frame);
+}
+
+const shown = new Map<HTMLElement, string>();
+/** Replaces a region only when it changed, so buttons are not rebuilt under a tap. */
+function show(el: HTMLElement, html: string) {
+  if (shown.get(el) !== html) { el.innerHTML = html; shown.set(el, html); }
 }
 
 // Keep the game in progress when a new version of the page is published.

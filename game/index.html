@@ -9,14 +9,11 @@
 </head>
 <body>
 <main id="app">
-  <header id="hud">
-    <div><small id="l-wave">Đợt</small><b id="h-wave"></b></div>
-    <div><small id="l-lives">Mạng</small><b id="h-lives"></b></div>
-    <div><small id="l-gold">Vàng</small><b id="h-gold"></b></div>
-    <div><small id="l-rate">Lãi/đợt</small><b id="h-rate"></b></div>
-  </header>
-  <div id="board"><canvas id="c" aria-label="Bản đồ / Map"></canvas></div>
-  <section id="panel" aria-live="polite"></section>
+  <canvas id="c" aria-label="Bản đồ / Map"></canvas>
+  <div id="top"></div>
+  <div id="dock"></div>
+  <div id="sheet"></div>
+  <div id="screen"></div>
 </main>
 <script type="module" src="/src/main.ts"></script>
 </body>
