@@ -3,6 +3,8 @@
 import { CYCLE, DIFFICULTY, ELEMENTS, ELEMENT_INFO, LENGTHS, RULES, TRAIT_INFO, type Armor, type Attack, type Difficulty, type Element, type LeakRule, type Length, type Trait } from './data.ts';
 import * as E from './engine.ts';
 import { TOWERS, UPGRADES, upgradePrice } from './towers.ts';
+import { drawAura, drawCreeps, drawMotes, drawPosed, drawShots, drawUpgrade, resetAnim, seeAttack, upgradeHop } from './anim.ts';
+import { drawMap, SKY_CELLS } from './board.ts';
 import './style.css';
 import iconL from './icons/el-light.png';
 import iconD from './icons/el-dark.png';
@@ -49,6 +51,8 @@ const SPRITE_FILES = import.meta.glob<string>('./sprites/*.png', { eager: true, 
  *  Level 4 reuses form 3 (with the flag). */
 function spriteUrl(id: string): string | undefined {
   const line = id.replace(/\d+$/, ''), n = Number(id.slice(line.length));
+  const base = /^(arrow|cannon|periodic)/.exec(id)?.[0]; // one drawing for every level
+  if (base) return SPRITE_FILES[`./sprites/${base}.png`];
   return SPRITE_FILES[`./sprites/${line}${n}.png`] ?? SPRITE_FILES[`./sprites/${line}${Math.min(n, 3)}.png`];
 }
 const images = new Map<string, HTMLImageElement>();
@@ -60,7 +64,7 @@ function sprite(id: string) {
   return img.complete ? img : undefined;
 }
 
-/** The tower's picture. Arrow, cannon and periodic towers have none yet: a disc with their first letter. */
+/** The tower's picture. A tower with no picture shows a disc with its first letter. */
 function badge(id: string) {
   const url = spriteUrl(id);
   if (url) return `<img class="art" src="${url}" alt="">`;
@@ -268,6 +272,7 @@ function reset() {
   deselect();
   armed = null; paused = false; building = false; help = false; info = null; toast = null; quitAsked = false;
   told.clear();
+  resetAnim();
 }
 
 function arm(id: string) {
@@ -279,7 +284,7 @@ function cellAt(ev: PointerEvent, lifted = true) {
   const r = canvas.getBoundingClientRect();
   const lift = lifted && ev.pointerType === 'touch' ? TOUCH_LIFT : 0;
   const x = Math.floor(((ev.clientX - r.left) / r.width) * E.COLS);
-  const y = Math.floor(((ev.clientY - lift - r.top) / r.height) * E.ROWS);
+  const y = Math.floor(((ev.clientY - lift - r.top) / r.height) * (E.ROWS + SKY_CELLS) - SKY_CELLS);
   return x >= 0 && y >= 0 && x < E.COLS && y < E.ROWS ? { x, y } : null;
 }
 
@@ -288,7 +293,7 @@ const canPlace = (x: number, y: number) => !!game && E.canBuildOn(x, y) && !E.to
 /** The tower closest to the press, within a finger's width: cells are small on a phone. */
 function towerNear(ev: PointerEvent) {
   const r = canvas.getBoundingClientRect(), cell = r.width / E.COLS;
-  const px = (ev.clientX - r.left) / cell, py = (ev.clientY - r.top) / cell;
+  const px = (ev.clientX - r.left) / cell, py = (ev.clientY - r.top) / cell - SKY_CELLS;
   let best: E.Tower | undefined, bestAway = Math.max(0.75, 20 / cell);
   for (const t of game?.towers ?? []) {
     if (t.ghost) continue;
@@ -397,12 +402,17 @@ function drawFlag(x: number, y: number, cell: number) {
 }
 
 function drawTower(t: E.Tower, cell: number) {
+  const now = performance.now();
+  if (t.firedAt !== undefined && t.aim) seeAttack(t.uid, t.id, t.firedAt, t.x, t.y, t.aim, now);
   const def = TOWERS[t.id], cx = (t.x + 0.5) * cell, cy = (t.y + 0.5) * cell;
   const img = sprite(t.id);
   ctx.globalAlpha = t.ghost ? 0.5 : 1;
   if (img) {
-    drawArt(img, t.x, t.y, cell);
-    if (def.tier === 4) drawFlag(t.x, t.y, cell);
+    if (def.tier === 4) drawMotes(ctx, t.id, t.x, t.y, cell, now, false);
+    drawAura(ctx, t.uid, t.id, t.x, t.y, cell, ART_CELLS, now);
+    drawPosed(ctx, img, t.uid, t.x, t.y - upgradeHop(t.uid, t.id, now), cell, ART_CELLS, now);
+    if (def.tier === 4) { drawFlag(t.x, t.y, cell); drawMotes(ctx, t.id, t.x, t.y, cell, now, true); }
+    drawUpgrade(ctx, t.uid, t.x, t.y, cell, now);
     // level marks, once there is more than one level
     if (def.tier > 1) {
       ctx.fillStyle = '#ffd35a';
@@ -427,50 +437,43 @@ function draw() {
   const ratio = window.devicePixelRatio || 1;
   const top = game ? ui.top.querySelector('.strip')?.getBoundingClientRect().bottom ?? 0 : 0;
   const room = app.clientHeight - top - 4;
-  const w = Math.floor(Math.min(app.clientWidth, (room * E.COLS) / E.ROWS));
+  const w = Math.floor(Math.min(app.clientWidth, (room * E.COLS) / (E.ROWS + SKY_CELLS)));
   const cell = w / E.COLS;
   if (canvas.width !== Math.round(w * ratio)) {
     canvas.width = Math.round(w * ratio);
-    canvas.height = Math.round(cell * E.ROWS * ratio);
+    canvas.height = Math.round(cell * (E.ROWS + SKY_CELLS) * ratio);
     canvas.style.width = `${w}px`;
-    canvas.style.height = `${cell * E.ROWS}px`;
+    canvas.style.height = `${cell * (E.ROWS + SKY_CELLS)}px`;
   }
   // If a sheet would hide the chosen tower, the board slides up.
   const chosenTower = game?.towers.find((t) => t.uid === selected);
   const sheet = ui.sheet.firstElementChild;
-  const hidden = chosenTower && sheet && !moving ? top + (chosenTower.y + 4) * cell - sheet.getBoundingClientRect().top : 0;
+  const hidden = chosenTower && sheet && !moving ? top + (chosenTower.y + 4 + SKY_CELLS) * cell - sheet.getBoundingClientRect().top : 0;
   canvas.style.left = `${(app.clientWidth - w) / 2}px`;
   canvas.style.top = `${top + 4 - Math.max(0, hidden)}px`;
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.fillStyle = '#17120e';
-  ctx.fillRect(0, 0, w, cell * E.ROWS);
-  for (let y = 0; y < E.ROWS; y++)
-    for (let x = 0; x < E.COLS; x++) {
-      if (!E.canBuildOn(x, y)) continue;
-      ctx.fillStyle = (x + y) % 2 ? '#243a2b' : '#2a4432';
-      ctx.fillRect(x * cell, y * cell, cell + 0.5, cell + 0.5);
-    }
-  const lane = (width: number, color: string) => {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width * cell;
-    ctx.lineJoin = 'miter';
-    ctx.lineCap = 'butt';
-    ctx.beginPath();
-    for (let d = 0; d <= E.PATH_LENGTH; d += 0.25) {
-      const p = E.pointAt(d);
-      d ? ctx.lineTo(p.x * cell, p.y * cell) : ctx.moveTo(p.x * cell, p.y * cell);
-    }
-    ctx.stroke();
-  };
-  lane(2, '#2a241c');
-  lane(1, '#4a4033');
+  ctx.fillRect(0, 0, w, cell * (E.ROWS + SKY_CELLS));
+  // water moves underneath; the land, banks and scenery are one painted layer with holes for it
+  drawMap(ctx, w, cell, performance.now());
+  ctx.translate(0, SKY_CELLS * cell); // from here on, (0, 0) is the first map cell
+  if (armed || drag || moving) {
+    ctx.strokeStyle = '#fff3';
+    ctx.lineWidth = 1;
+    for (let y = 0; y < E.ROWS; y++)
+      for (let x = 0; x < E.COLS; x++) if (E.canBuildOn(x, y)) ctx.strokeRect(x * cell + 0.5, y * cell + 0.5, cell - 1, cell - 1);
+  }
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = `600 ${cell * 0.7}px system-ui`;
   ctx.fillStyle = '#e8edf4';
   const start = E.pointAt(0), end = E.pointAt(E.PATH_LENGTH);
-  ctx.fillText(T('VÀO', 'IN'), start.x * cell, (start.y - 0.6) * cell);
-  ctx.fillText(T('RA', 'OUT'), end.x * cell, (end.y - 0.6) * cell);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#17120e';
+  for (const [label, q] of [[T('VÀO', 'IN'), start], [T('RA', 'OUT'), end]] as const) {
+    ctx.strokeText(label, q.x * cell, (q.y + 0.4) * cell);
+    ctx.fillText(label, q.x * cell, (q.y + 0.4) * cell);
+  }
   if (!game) return;
 
   for (const z of game.zones) {
@@ -489,32 +492,34 @@ function draw() {
   // back rows first, so a tall figure overlaps the row behind it
   for (const t of [...game.towers].sort((a, b) => a.y - b.y)) drawTower(t, cell);
   const armor = E.armorOf(game), trait = E.waveOf(game).trait;
+  const views = game.creeps.map((c) => {
+    const p = E.pointAt(c.dist);
+    return { uid: c.uid, key: c.boss ? 'B' : armor === 'C' ? 'X' : armor, x: p.x, y: p.y, dist: c.dist, hp: c.hp, maxHp: c.maxHp, right: E.pointAt(c.dist + 0.05).x > p.x + 0.001, alpha: c.decoy ? 0.45 : 1 };
+  });
+  drawCreeps(ctx, views, cell, E.PATH_LENGTH, performance.now());
   for (const c of game.creeps) {
-    const p = E.pointAt(c.dist), r = cell * (c.boss ? 0.75 : 0.36);
-    ctx.globalAlpha = c.decoy ? 0.45 : 1;
-    disc(p.x * cell, p.y * cell, r, colorOf(c.boss ?? armor));
-    if (c.boss || c.immune > game.ticks) {
+    const p = E.pointAt(c.dist), shielded = c.immune > game.ticks;
+    if (shielded) {
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(p.x * cell, p.y * cell, r + (c.immune > game.ticks ? 2 : 0), 0, Math.PI * 2);
+      ctx.arc(p.x * cell, p.y * cell, cell * (c.boss ? 1.3 : 0.7), 0, Math.PI * 2);
       ctx.stroke();
     }
     if (!c.boss && trait && TRAIT_MARK[trait]) {
-      ctx.fillStyle = '#11151c';
       ctx.font = `700 ${cell * 0.5}px system-ui`;
-      ctx.fillText(TRAIT_MARK[trait], p.x * cell, p.y * cell);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#11151c';
+      ctx.strokeText(TRAIT_MARK[trait], p.x * cell, (p.y - 0.85) * cell);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(TRAIT_MARK[trait], p.x * cell, (p.y - 0.85) * cell);
     }
-    ctx.fillStyle = '#000a';
-    ctx.fillRect((p.x - 0.3) * cell, (p.y - 0.42) * cell, 0.6 * cell, 3);
-    ctx.fillStyle = '#7ddc8a';
-    ctx.fillRect((p.x - 0.3) * cell, (p.y - 0.42) * cell, 0.6 * cell * Math.max(0, Math.min(1, c.hp / c.maxHp)), 3);
-    ctx.globalAlpha = 1;
   }
+  drawShots(ctx, cell, ART_CELLS, performance.now());
   for (const f of game.fx) {
     ctx.strokeStyle = colorOf(f.attack);
     if (f.kind === 'ring') {
-      ctx.globalAlpha = 0.16;
+      ctx.globalAlpha = 0.07;
       disc(f.x1 * cell, f.y1 * cell, f.r * cell, colorOf(f.attack));
       ctx.globalAlpha = 1;
       continue;

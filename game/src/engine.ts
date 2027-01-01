@@ -43,6 +43,8 @@ export interface Tower {
   damage?: { amount: number; until: number }; // buffs received (until = tick)
   speed?: { amount: number; until: number };
   ghost?: { until: number; scale: number }; // a clone
+  firedAt?: number; // tick of the last attack and where it was aimed, for the drawing only
+  aim?: Pos;
 }
 export interface Creep {
   uid: number; hp: number; maxHp: number; dist: number;
@@ -430,7 +432,8 @@ function attack(g: Game, t: Tower, c: Creep) {
   };
   const same = t.target === c.uid;
   t.target = c.uid;
-  drawFx(g, 'shot', from, at, 0, def.attack);
+  // the screen draws the shot from `firedAt` and `aim`; extra targets still need their own line
+  if (def.skill?.t === 'multi') drawFx(g, 'shot', from, at, 0, def.attack);
 
   switch (s.t) {
     case 'ramp': t.stacks = same ? Math.min(s.max, t.stacks + 1) : 0; hit(c, 1 + s.step * t.stacks); break;
@@ -540,6 +543,8 @@ function fire(g: Game) {
     inReach.sort((a, b) => b.dist - a.dist || a.uid - b.uid);
     const held = (s?.t === 'ramp' || s?.t === 'growing') && inReach.find((c) => c.uid === t.target);
     const targets = s?.t === 'multi' ? inReach.slice(0, s.targets) : [held || inReach[0]];
+    t.firedAt = g.ticks;
+    t.aim = pointAt(targets[0].dist);
     for (const c of targets) attack(g, t, c);
     t.cooldown += def.cooldown;
     if (s?.t === 'reload' && t.ammo <= 0) t.cooldown = s.time;
