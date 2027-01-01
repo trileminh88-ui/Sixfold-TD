@@ -44,7 +44,7 @@ em { font-style: normal; color: var(--low); }
 #dock .left { min-width: 148px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; display: flex; flex-direction: column; justify-content: center; }
 
 #sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; }
-.tray { display: flex; height: 72px; background: var(--card); border-top: 1px solid var(--line); }
+.tray { display: flex; height: 80px; background: var(--card); border-top: 1px solid var(--line); }
 .tray .slots { flex: 1; min-width: 0; display: flex; overflow-x: auto; }
 .tray .slot { flex: 1 0 66px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; border-top: 3px solid transparent; border-radius: 0; background: none; padding: 2px; font-size: 12px; line-height: 14px; }
 .tray .slot[aria-pressed="true"] { border-top-color: var(--gold); background: var(--on); box-shadow: none; }
@@ -68,6 +68,10 @@ p.note { margin: 0; padding: 6px 10px; background: var(--card); border-top: 1px 
 .link { width: 2px; height: 14px; margin: 0 auto; background: var(--line); }
 .me { display: flex; align-items: center; gap: 10px; padding: 6px 10px; margin-bottom: 6px; background: var(--on); border-radius: 4px; }
 .badge { display: inline-flex; flex: none; width: 34px; height: 34px; border-radius: 50%; align-items: center; justify-content: center; color: #17120e; font-weight: 700; font-size: 15px; }
+img.art { width: 48px; height: 48px; object-fit: contain; object-position: bottom; image-rendering: pixelated; flex: none; }
+.tray .slot img.art { width: 36px; height: 36px; }
+.node.off img.art { filter: grayscale(1) brightness(.7); }
+.me img.art { width: 56px; height: 56px; }
 .levels { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 button.danger { border-color: var(--danger); background: var(--danger); color: #fff; }
 button.danger small { color: #fff; }

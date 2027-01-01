@@ -44,8 +44,26 @@ const towerName = (id: string) => `${TOWERS[id][lang]}${Object.hasOwn(TOWERS, id
 const dot = (color: string) => `<span class="dot" style="background:${color}"></span>`;
 const icon = (e: Element) => `<img class="el" src="${ICON[e]}" alt="${elementName(e)}">`;
 const icons = (id: string) => TOWERS[id].elements.map(icon).join('');
-/** Temporary tower art, the same shape as on the board: one slice per element and the first letter. */
+const SPRITE_FILES = import.meta.glob<string>('./sprites/*.png', { eager: true, query: '?inline', import: 'default' });
+/** Drawn art has three forms for single and dual towers, two for triples, and a fifth for pure towers.
+ *  Level 4 reuses form 3 (with the flag). */
+function spriteUrl(id: string): string | undefined {
+  const line = id.replace(/\d+$/, ''), n = Number(id.slice(line.length));
+  return SPRITE_FILES[`./sprites/${line}${n}.png`] ?? SPRITE_FILES[`./sprites/${line}${Math.min(n, 3)}.png`];
+}
+const images = new Map<string, HTMLImageElement>();
+function sprite(id: string) {
+  const url = spriteUrl(id);
+  if (!url) return undefined;
+  let img = images.get(url);
+  if (!img) { img = new Image(); img.src = url; images.set(url, img); }
+  return img.complete ? img : undefined;
+}
+
+/** The tower's picture. Arrow, cannon and periodic towers have none yet: a disc with their first letter. */
 function badge(id: string) {
+  const url = spriteUrl(id);
+  if (url) return `<img class="art" src="${url}" alt="">`;
   const colors = TOWERS[id].elements.length ? TOWERS[id].elements.map((e) => ELEMENT_INFO[e].color) : [GREY];
   const slices = colors.map((c, i) => `${c} ${(i / colors.length) * 360}deg ${((i + 1) / colors.length) * 360}deg`).join(',');
   return `<span class="badge" style="background:conic-gradient(${slices})">${TOWERS[id][lang][0]}</span>`;
@@ -361,16 +379,43 @@ const disc = (x: number, y: number, r: number, color: string, from = 0, to = Mat
   ctx.fill();
 };
 
-/** Temporary shapes: one slice per element, a letter for the name, one mark per tier. */
+/** Screen height of a 64 px sprite in cells: the stone base fills one cell, the figure rises above it. */
+const ART_CELLS = 1.7;
+
+function drawArt(img: HTMLImageElement, x: number, y: number, cell: number) {
+  const k = (cell * ART_CELLS) / 64, w = img.naturalWidth * k, h = img.naturalHeight * k;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, (x + 0.5) * cell - w / 2, (y + 1) * cell - h, w, h);
+}
+
+/** The five-colour festival flag of level 4. */
+function drawFlag(x: number, y: number, cell: number) {
+  const px = (x + 0.9) * cell, py = (y - 0.35) * cell, u = cell * 0.09;
+  ctx.fillStyle = '#6b4a2c';
+  ctx.fillRect(px, py, u * 0.7, cell * 1.05);
+  ['#e0453a', '#f2d15c', '#57b86b', '#4aa8ee', '#f3e8d2'].forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(px + u * 0.7, py + i * u, u * (5 - i * 0.5), u); });
+}
+
 function drawTower(t: E.Tower, cell: number) {
   const def = TOWERS[t.id], cx = (t.x + 0.5) * cell, cy = (t.y + 0.5) * cell;
+  const img = sprite(t.id);
   ctx.globalAlpha = t.ghost ? 0.5 : 1;
-  const colors = def.elements.length ? def.elements.map((e) => ELEMENT_INFO[e].color) : [GREY];
-  colors.forEach((color, i) => disc(cx, cy, cell * 0.48, color, (i / colors.length - 0.25) * Math.PI * 2, ((i + 1) / colors.length - 0.25) * Math.PI * 2));
-  ctx.fillStyle = '#11151c';
-  ctx.font = `700 ${cell * 0.55}px system-ui`;
-  ctx.fillText(def[lang][0], cx, cy - cell * 0.03);
-  for (let i = 0; i < def.tier; i++) ctx.fillRect(cx - cell * 0.28 + i * cell * 0.13, cy + cell * 0.24, cell * 0.09, cell * 0.09);
+  if (img) {
+    drawArt(img, t.x, t.y, cell);
+    if (def.tier === 4) drawFlag(t.x, t.y, cell);
+    // level marks, once there is more than one level
+    if (def.tier > 1) {
+      ctx.fillStyle = '#ffd35a';
+      for (let i = 0; i < def.tier; i++) ctx.fillRect(cx - (def.tier * 0.16 - 0.06) * cell / 2 + i * cell * 0.16, (t.y + 0.92) * cell, cell * 0.1, cell * 0.1);
+    }
+  } else {
+    const colors = def.elements.length ? def.elements.map((e) => ELEMENT_INFO[e].color) : [GREY];
+    colors.forEach((color, i) => disc(cx, cy, cell * 0.48, color, (i / colors.length - 0.25) * Math.PI * 2, ((i + 1) / colors.length - 0.25) * Math.PI * 2));
+    ctx.fillStyle = '#11151c';
+    ctx.font = `700 ${cell * 0.55}px system-ui`;
+    ctx.fillText(def[lang][0], cx, cy - cell * 0.03);
+    for (let i = 0; i < def.tier; i++) ctx.fillRect(cx - cell * 0.28 + i * cell * 0.13, cy + cell * 0.24, cell * 0.09, cell * 0.09);
+  }
   ctx.globalAlpha = 1;
   if (t.damage || t.speed) { ctx.strokeStyle = '#fff8'; ctx.lineWidth = 1; ctx.strokeRect(t.x * cell + 1, t.y * cell + 1, cell - 2, cell - 2); }
 }
@@ -441,7 +486,8 @@ function draw() {
     ctx.strokeRect(chosen.x * cell + 1, chosen.y * cell + 1, cell - 2, cell - 2);
     drawReach(chosen.id, chosen.x, chosen.y, cell);
   }
-  for (const t of game.towers) drawTower(t, cell);
+  // back rows first, so a tall figure overlaps the row behind it
+  for (const t of [...game.towers].sort((a, b) => a.y - b.y)) drawTower(t, cell);
   const armor = E.armorOf(game), trait = E.waveOf(game).trait;
   for (const c of game.creeps) {
     const p = E.pointAt(c.dist), r = cell * (c.boss ? 0.75 : 0.36);
@@ -491,9 +537,13 @@ function draw() {
     ctx.fillStyle = ok ? colorOf(TOWERS[drag.id].attack) : '#e5484d';
     ctx.fillRect(x * cell + 1, y * cell + 1, cell - 2, cell - 2);
     ctx.globalAlpha = 1;
-    ctx.fillStyle = '#11151c';
-    ctx.font = `700 ${cell * 0.55}px system-ui`;
-    ctx.fillText(ok ? TOWERS[drag.id][lang][0] : '✕', (x + 0.5) * cell, (y + 0.5) * cell);
+    const art = ok ? sprite(drag.id) : undefined;
+    if (art) drawArt(art, x, y, cell);
+    else {
+      ctx.fillStyle = '#11151c';
+      ctx.font = `700 ${cell * 0.55}px system-ui`;
+      ctx.fillText(ok ? TOWERS[drag.id][lang][0] : '✕', (x + 0.5) * cell, (y + 0.5) * cell);
+    }
   }
 }
 
