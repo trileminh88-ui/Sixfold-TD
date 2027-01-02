@@ -32,6 +32,9 @@ type Setup = { difficulty: Difficulty; leak: LeakRule; length: Length; randomEle
 let lang: Lang = 'vi';
 try { lang = localStorage.getItem('sixfold-lang') === 'en' ? 'en' : 'vi'; } catch { /* storage can be blocked */ }
 const setup: Setup = { difficulty: 'normal', leak: 'remove', length: 'quick', randomElements: true, randomWaves: true };
+try { Object.assign(setup, JSON.parse(localStorage.getItem('sixfold-setup') ?? '{}')); } catch { /* nothing kept */ }
+let custom = false; // the setup page's folded options
+let callAsked = false; // the early-wave "you still have gold" question
 let game: E.Game | null = null;
 let selected: number | null = null; // uid of the tower tapped
 let moving = false;
@@ -41,6 +44,7 @@ let armed: string | null = null; // tower picked from the build list, waiting to
 let noted: { id: string | null; until: number } = { id: null, until: 0 };
 /** An ongoing press that previews a placement. `cell` is null when off the map. */
 let drag: { id: string; pointer: number; cell: { x: number; y: number } | null; sx: number; sy: number; moved: boolean; fromList: boolean } | null = null;
+const EARLY_ASK_WAVES = 3, EARLY_ASK_GOLD = 50;
 const TOUCH_LIFT = 56; // px: the preview sits above the finger so it is not hidden
 
 const T = (vi: string, en: string) => (lang === 'vi' ? vi : en);
@@ -196,9 +200,10 @@ function noteHtml() {
 function dockHtml(g: E.Game) {
   const spare = Math.floor(g.gold / upgradePrice('', 'arrow1'));
   const remind = g.phase === 'prep' && g.wave <= RULES.earlyHp.length && spare > 0;
+  const ask = callAsked && g.phase === 'prep';
   const calls = [...new Set(g.waiting)].map((x) => `<button data-act="call:${x}" class="boss">${icon(x)} ${T('Gọi hộ vệ', 'Summon')} ${elementName(x)}</button>`).join('');
   const main = g.phase === 'prep'
-    ? `<button data-act="start" class="go">${T('Gọi đợt', 'Call wave')} ${g.wave}${remind ? `<small>${T(`còn ${g.gold} vàng`, `${g.gold} gold left`)}</small>` : ''}</button>`
+    ? `<button data-act="start" class="${ask ? 'danger ask' : 'go'}">${ask ? T(`Còn ${g.gold} vàng`, `${g.gold} gold left`) : `${T('Gọi đợt', 'Call wave')} ${g.wave}`}${ask ? `<small>${T('chạm lần nữa để gọi', 'tap again to call')}</small>` : remind ? `<small>${T(`còn ${g.gold} vàng`, `${g.gold} gold left`)}</small>` : ''}</button>`
     : `<span class="left">${T('Đợt', 'Wave')} ${g.wave}<small>${T('còn', 'left')} ${g.toSpawn + g.creeps.filter((c) => !c.boss && !c.decoy).length} ${T('quái', 'creeps')}</small></span>`;
   const wait = g.config.race ? MP.countdown(g) : 0;
   const next = !g.config.race ? `<button class="icon" data-act="pause" aria-label="${T('Tạm dừng', 'Pause')}" aria-pressed="${paused}">${paused ? '▶' : '❚❚'}</button><button class="icon" data-act="speed" aria-label="${T('Tốc độ', 'Speed')}">${speed}×</button>${main}`
@@ -230,18 +235,25 @@ function towerHtml(g: E.Game, t: E.Tower) {
   // "Cung Quang IV" under "Cung III" only needs to say "Quang IV"
   const base = /^(arrow|cannon)/.test(t.id) ? towerName(t.id).split(' ')[0] : '';
   const short = (id: string) => (base ? towerName(id).replace(base, '').trim() : towerName(id));
-  const nodes = options.map((o) => `<button data-act="choose:${o.id}" class="node${o.missing.length || o.banned ? ' off' : ''}" aria-pressed="${o === pickd}">${badge(o.id)}<b>${options.length === 1 ? towerName(o.id) : short(o.id)}</b><span>${icons(o.id)}</span><small>${o.banned ? `<em>${T('bị cấm', 'banned')}</em>` : o.missing.length ? `<em>${T('thiếu', 'needs')} ${need(o)}</em>` : o.price}</small></button>`).join('');
+  const nodes = options.map((o) => `<button data-act="choose:${o.id}" class="node${o.missing.length || o.banned ? ' off' : ''}" aria-pressed="${o === pickd}">${badge(o.id)}<b>${options.length === 1 ? towerName(o.id) : short(o.id)}</b><span>${icons(o.id)}</span><small>${o.banned ? `<em>${T('bị cấm', 'banned')}</em>` : o.missing.length ? `<em>${T('thiếu', 'needs')} ${need(o)}</em>` : `${o.price} ${T('vàng', 'gold')}`}</small></button>`).join('');
   const dps = (id: string) => Math.round(TOWERS[id].dps);
   const about = pickd
     ? `${T('Lên', 'To')} ${towerName(pickd.id)}: ${T('sát thương', 'damage')} <strong>${dps(t.id)} → ${dps(pickd.id)}</strong>${T('/giây', '/s')}. ${TOWERS[pickd.id].desc?.[lang] ?? ''}`
     : `${dps(t.id)} ${T('sát thương/giây', 'damage/s')}${def.splash ? T(', nổ lan', ', splash') : ''}. ${def.desc?.[lang] ?? ''}`;
   const up = !options.length ? '' : `<button data-act="upgrade" class="up" ${ready ? '' : 'disabled'}>${!pickd ? T('Chọn một nhánh', 'Pick a branch') : pickd.banned ? T('Bị cấm trận này', 'Banned this match') : pickd.missing.length ? `${T('Cần', 'Needs')} ${need(pickd)}` : ready ? `${T('Nâng cấp', 'Upgrade')} · ${pickd.price} ${T('vàng', 'gold')}` : `${T('Thiếu vàng: cần', 'Need')} ${pickd.price}`}</button>`;
+  // Nothing to choose between: a slim bar keeps the board and the range in view.
+  const slim = !isWide() && options.length <= 1;
   const acts = [
     up,
     def.skill?.t === 'reload' ? `<button data-act="reload" ${t.ammo >= def.skill.shots ? 'disabled' : ''}>${T('Nạp đạn', 'Reload')} ${t.ammo}/${def.skill.shots}</button>` : '',
     def.skill?.t === 'move' ? `<button data-act="move" ${t.moveWait > 0 ? 'disabled' : ''}>${t.moveWait > 0 ? T('Đang hồi', 'Cooling down') : T('Dời trụ', 'Move tower')}</button>` : '',
     `<button data-act="sell"${sellAsked ? ' class="danger"' : ''}>${T('Bán', 'Sell')} +${E.sellValue(g, t)}${sellAsked ? `?<small>${T('chạm lần nữa', 'tap again')}</small>` : ''}</button>`,
   ].join('');
+  if (slim) {
+    const head = pickd ? `<b>${towerName(t.id)} → ${towerName(pickd.id)}</b> ${icons(pickd.id)} · ${T('sát thương', 'damage')} <strong>${dps(t.id)} → ${dps(pickd.id)}</strong>${T('/giây', '/s')}`
+      : `<b>${towerName(t.id)}</b> ${icons(t.id)} · <strong>${dps(t.id)}</strong> ${T('sát thương/giây', 'damage/s')}`;
+    return `<div class="sheet slim"><header><div class="sx-grow">${head}<small>${TOWERS[(pickd ?? t).id].desc?.[lang] ?? ''}</small></div><button data-act="close" class="x" aria-label="${T('Đóng', 'Close')}">✕</button></header><div class="acts">${acts}</div></div>`;
+  }
   return `<div class="sheet"><header class="levels"><small>${T('Nguyên tố', 'Elements')}</small>${levelsHtml(g)}<button data-act="close" class="x" aria-label="${T('Đóng', 'Close')}">✕</button></header>
     <div class="body">${nodes ? `<div class="tree${options.length === 4 ? ' four' : ''}${options.length <= 3 ? ' few' : ''}">${nodes}</div><div class="link"></div>` : ''}
     <div class="me">${badge(t.id)}<div><b>${towerName(t.id)}</b> ${icons(t.id)}<small>${about}</small></div></div>
@@ -276,8 +288,8 @@ function helpHtml(g: E.Game) {
   const head = `<header>${helpTabs()}<button data-act="help" class="x" aria-label="${T('Đóng', 'Close')}">✕</button></header>`;
   if (helpTab === 'towers') return `<div class="sheet lookup">${head}<div class="body">${findHtml()}</div></div>`;
   return `<div class="sheet">${head}<div class="body">
-    <p>${isWide() ? '' : T('Bấm Xây. ', 'Press Build. ')}${T('Chọn trụ rồi chạm ô cỏ. Chạm trụ đã xây để nâng cấp hoặc bán. Đừng để quái đi hết đường.', 'Pick a tower and tap a grass cell. Tap a built tower to upgrade or sell it. Do not let creeps reach the end.')}</p>
-    <p>${T('Khắc chế, bắn đau gấp đôi', 'Each element deals double damage to the next')}:<br>${ELEMENTS.map((e) => `<span class="nowrap">${tint(e)} → ${armorName(CYCLE[e].beats)}</span>`).join(' · ')}</p>
+    <p>${isWide() ? '' : T('Bấm Xây. ', 'Press Build. ')}${T('Chọn trụ rồi chạm ô cỏ. Xong thì bấm Gọi đợt. Chạm trụ đã xây để nâng cấp hoặc bán. Đừng để quái đi hết đường.', 'Pick a tower and tap a grass cell, then press Call wave. Tap a built tower to upgrade or sell it. Do not let creeps reach the end.')}</p>
+    <p>${T('Theo chiều mũi tên đau gấp đôi, ngược chiều còn một nửa', 'Double damage along the arrow, half against it')}:<br>${ELEMENTS.map((e) => `<span class="nowrap">${tint(e)} → ${armorName(CYCLE[e].beats)}</span>`).join(' · ')}</p>
     <p class="levels">${T('Đang có', 'You have')}: ${levelsHtml(g)}</p>
     <div class="row">${langButtons()}</div>
     <div class="row">${soundButtons()}</div>
@@ -314,7 +326,8 @@ function lobbyHelpHtml() {
     <p>${T('Rớt mạng hay tải lại trang: vào lại trong 2 phút, sân vẫn chạy.', 'Lost the link or reloaded? Come back within 2 minutes; your board keeps running.')}</p>
     <h2>${T('Xây trụ', 'Building')}</h2>
     <p>${T('Chọn trụ rồi chạm ô cỏ. Chạm trụ đã xây để nâng cấp hoặc bán.', 'Pick a tower and tap a grass cell. Tap a built tower to upgrade or sell it.')}</p>
-    <p>${T('Khắc chế, bắn đau gấp đôi', 'Each element deals double damage to the next')}:<br>${ELEMENTS.map((e) => `<span class="nowrap">${tint(e)} → ${armorName(CYCLE[e].beats)}</span>`).join(' · ')}</p></div>`;
+    <p>${T('Theo chiều mũi tên đau gấp đôi, ngược chiều còn một nửa', 'Double damage along the arrow, half against it')}:<br>${ELEMENTS.map((e) => `<span class="nowrap">${tint(e)} → ${armorName(CYCLE[e].beats)}</span>`).join(' · ')}</p>
+    <div class="row">${soundButtons()}</div></div>`;
 }
 
 /** The guidebook: four picture pages for a newcomer, and the tower guide. */
@@ -328,7 +341,7 @@ function guideHtml() {
     [T('Bản đồ', 'The map'), `<div class="guide-map" role="img" aria-label="${T('Bản đồ', 'The map')}"><i style="background-image:url(${MAP_ART.water})"></i><img src="${MAP_ART.land}" alt=""></div>
       <p>${T('Quái ra từ sóng nước, đi theo sông tới cổng thành.<br>Đặt trụ trên bãi cỏ.', 'Creeps come out of the wave and follow the river to the gate.<br>Build towers on the grass.')}</p>`],
     [T('Cách chơi', 'The rules'), `<p>${T('Bạn có 20 mạng. Quái lọt cổng trừ 1 mạng, hộ vệ nguyên tố trừ 3. Còn mạng đến đợt cuối là thắng.', 'You have 20 lives. A creep that gets through costs 1, an elemental guardian 3. Keep one to the last wave to win.')}</p>
-      <p>${T('Cứ qua 5 đợt, bạn chọn 1 nguyên tố rồi hạ hộ vệ để mở trụ, hoặc chọn tăng lãi.', 'Every 5 waves, pick an element and kill its guardian to unlock towers, or take more interest.')}</p>
+      <p>${T('Cứ qua 5 đợt, bạn được 1 nguyên tố hoặc tăng lãi (ngẫu nhiên thì máy bốc, tự chọn thì bạn chọn). Được nguyên tố thì hạ hộ vệ để mở trụ.', 'Every 5 waves you get an element or more interest (rolled in random mode, your choice otherwise). Kill the guardian to unlock towers.')}</p>
       <h2>${T('Khắc hệ', 'Counters')}</h2>
       <p>${ELEMENTS.map((e) => `<span class="nowrap">${tint(e)} → ${tint(CYCLE[e].beats)}</span>`).join('<br>')}</p>
       <p>${T('Bắn theo chiều mũi tên: x2. Ngược chiều: một nửa.', 'Along the arrow: x2 damage. Against it: half.')}</p>`],
@@ -362,13 +375,16 @@ function screenHtml() {
     });
   }
   if (!g) {
-    return `<div class="page"><h1>${T('Lục Linh', 'Six Spirits')}</h1><div class="row">${langButtons()}</div><div class="row">${soundButtons()}</div>
-      ${group(T('Độ dài', 'Length'), (Object.keys(LENGTHS) as Length[]).map((l) => btn(`len:${l}`, LENGTHS[l][lang], { on: l === setup.length })).join(''))}
+    const summary = `${LENGTHS[setup.length][lang]} · ${DIFFICULTY[setup.difficulty][lang]}<br>${setup.randomElements ? T('Nguyên tố ngẫu nhiên', 'Random elements') : T('Tự chọn nguyên tố', 'Pick your elements')} · ${setup.randomWaves ? T('đợt ngẫu nhiên', 'random waves') : T('đợt cố định', 'fixed waves')}${setup.leak === 'loop' ? `<br>${T('Quái lọt đi lại từ đầu', 'Leaked creeps walk again')}` : ''}`;
+    const more = !custom ? '' : `${group(T('Độ dài', 'Length'), (Object.keys(LENGTHS) as Length[]).map((l) => btn(`len:${l}`, LENGTHS[l][lang], { on: l === setup.length })).join(''))}
       ${group(T('Độ khó', 'Difficulty'), (Object.keys(DIFFICULTY) as Difficulty[]).map((d) => btn(`diff:${d}`, DIFFICULTY[d][lang], { on: d === setup.difficulty })).join(''))}
       ${group(T('Quái đi hết đường thì mất 1 mạng và…', 'A creep that gets through costs 1 life and…'), btn('leak:remove', T('biến mất', 'is gone'), { on: setup.leak === 'remove' }) + btn('leak:loop', T('đi lại từ đầu', 'walks again'), { on: setup.leak === 'loop' }))}
       ${group(T('Nguyên tố', 'Elements'), btn('el:random', T('ngẫu nhiên', 'random'), { on: setup.randomElements }) + btn('el:pick', T('tự chọn', 'pick'), { on: !setup.randomElements }))}
-      ${group(T('Thứ tự đợt', 'Wave order'), btn('order:random', T('ngẫu nhiên', 'random'), { on: setup.randomWaves }) + btn('order:fixed', T('cố định', 'fixed'), { on: !setup.randomWaves }))}
-      <div class="row">${btn('new', T('Chơi đơn', 'Play solo'), { cls: 'go wide' })}</div><div class="row">${btn('mp:home', T('Quay lại', 'Back'), { cls: 'wide' })}</div></div>`;
+      ${group(T('Thứ tự đợt', 'Wave order'), btn('order:random', T('ngẫu nhiên', 'random'), { on: setup.randomWaves }) + btn('order:fixed', T('cố định', 'fixed'), { on: !setup.randomWaves }))}`;
+    return `<div class="page"><h1>${T('Chơi đơn', 'Solo')}</h1><div class="card summary">${summary}</div>
+      <div class="row">${btn('new', T('Bắt đầu', 'Start'), { cls: 'go wide tall' })}</div>
+      <div class="row">${btn('custom', `${T('Tuỳ chỉnh', 'Customize')} ${custom ? '▴' : '▾'}`, { cls: 'wide' })}</div>${more}
+      <div class="row">${btn('mp:home', T('Quay lại', 'Back'), { cls: 'wide' })}</div></div>`;
   }
   if (MP.inRace() && (g.phase === 'won' || g.phase === 'lost')) {
     const others = MP.race.room!.players.find((p) => p.id !== MP.race.you && !p.out);
@@ -376,7 +392,12 @@ function screenHtml() {
     return `<div class="page col">${MP.resultHtml(T)}<div class="sx-grow"></div>${see}${btn('menu', T('Rời phòng', 'Leave room'), { cls: 'go wide' })}</div>`;
   }
   if (g.phase === 'won' || g.phase === 'lost') {
-    return `<div class="page"><h1>${g.phase === 'won' ? T('Thắng!', 'Victory!') : T('Thua', 'Defeat')}</h1><p>${T('Đợt', 'Wave')} ${g.wave}/${E.totalWaves(g)}, ${T('còn', 'with')} ${g.lives} ${T('mạng', 'lives')}.</p><div class="row">${btn('menu', T('Ván mới', 'New game'), { cls: 'go wide' })}</div></div>`;
+    const won = g.phase === 'won';
+    const advice = won ? '' : `<div class="card summary">${g.gold >= EARLY_ASK_GOLD
+      ? T(`Bạn còn <b class="gold">${g.gold} vàng</b> chưa dùng. Xây thêm trụ dọc khúc cua rồi hãy gọi đợt.`, `You still had <b class="gold">${g.gold} gold</b>. Build more towers along the bends before calling a wave.`)
+      : T('Đặt trụ ở khúc cua để bắn được lâu hơn, và nâng cấp khi có vàng.', 'Put towers on the bends so they shoot longer, and upgrade when you have gold.')}</div>`;
+    return `<div class="page"><h1>${won ? T('Thắng!', 'Victory!') : T(`Thua ở đợt ${g.wave}`, `Lost on wave ${g.wave}`)}</h1><p>${T('Đợt', 'Wave')} ${g.wave}/${E.totalWaves(g)}, ${T('còn', 'with')} ${g.lives} ${T('mạng', 'lives')}.</p>${advice}
+      <div class="row">${btn('new', T('Chơi lại', 'Play again'), { cls: 'go wide' })}</div><div class="row">${btn('menu', T('Đổi cài đặt', 'Change settings'), { cls: 'wide' })}</div></div>`;
   }
   if (g.phase === 'pick') {
     return `<div class="page low"><h2>${T('Chọn 1: cấp nguyên tố hoặc tăng lãi', 'Pick one: an element level or more interest')}</h2>
@@ -401,6 +422,7 @@ app.addEventListener('click', (ev) => {
   if (act === 'unzoom') return resetView();
   if (act !== 'menu') quitAsked = false;
   if (act !== 'sell') sellAsked = false;
+  if (act !== 'start') callAsked = false;
   if (act === 'lang') {
     lang = arg as Lang;
     try { localStorage.setItem('sixfold-lang', lang); } catch { /* not kept */ }
@@ -411,12 +433,13 @@ app.addEventListener('click', (ev) => {
   } else if (act === 'side') {
     leftHand = arg === 'left';
     try { localStorage.setItem('sixfold-side', arg); } catch { /* not kept */ }
-  } else if (act === 'len') setup.length = arg as Length;
+  } else if (act === 'custom') custom = !custom;
+  else if (act === 'len') setup.length = arg as Length;
   else if (act === 'diff') setup.difficulty = arg as Difficulty;
   else if (act === 'leak') setup.leak = arg as LeakRule;
   else if (act === 'el') setup.randomElements = arg === 'random';
   else if (act === 'order') setup.randomWaves = arg === 'random';
-  else if (act === 'new') { game = E.createGame({ ...setup, seed: Math.floor(Math.random() * 2 ** 31) }); reset(); }
+  else if (act === 'new') { try { localStorage.setItem('sixfold-setup', JSON.stringify(setup)); } catch { /* not kept */ } game = E.createGame({ ...setup, seed: Math.floor(Math.random() * 2 ** 31) }); reset(); }
   else if (act === 'menu') {
     if (g && (g.phase === 'prep' || g.phase === 'wave') && !quitAsked) quitAsked = true;
     else { if (MP.inRace()) { MP.quit(); MP.race.screen = 'lobby'; } game = null; reset(); }
@@ -431,6 +454,8 @@ app.addEventListener('click', (ev) => {
     else if (arg === 'create') void MP.create();
     else if (arg === 'join') MP.enter();
     else if (arg === 'copy') void MP.copyLink();
+    else if (arg === 'invite') void MP.inviteFriends();
+    else if (arg === 'share') void MP.share();
     else if (arg === 'start') MP.start();
     else if (arg === 'ready') MP.ready(!mp.room?.players.find((p) => p.id === mp.you)?.ready);
     else if (arg === 'open') mp.openOnly = !mp.openOnly;
@@ -482,7 +507,10 @@ app.addEventListener('click', (ev) => {
     if (now - boughtAt >= DOUBLE_TAP && id && selected !== null && E.apply(g, { t: 'upgrade', uid: selected, id })) { choice = null; boughtAt = now; }
   }
   else if (act === 'pick') E.apply(g, { t: 'pick', choice: arg as Element | 'interest' });
-  else if (act === 'start') { paused = false; info = null; E.apply(g, { t: 'start' }); }
+  else if (act === 'start') {
+    if (g.phase === 'prep' && g.wave <= EARLY_ASK_WAVES && g.gold >= EARLY_ASK_GOLD && !callAsked) callAsked = true;
+    else { callAsked = false; paused = false; info = null; E.apply(g, { t: 'start' }); }
+  }
   else if (act === 'call') { paused = false; E.apply(g, { t: 'call', element: arg as Element }); }
   else if (selected !== null && act === 'sell') {
     if (!sellAsked) sellAsked = true;
@@ -511,7 +539,7 @@ MP.recover();
 
 function reset() {
   deselect();
-  armed = null; speed = 1; paused = false; building = false; help = false; info = null; toast = null; quitAsked = false;
+  armed = null; callAsked = false; custom = false; speed = 1; paused = false; building = false; help = false; info = null; toast = null; quitAsked = false;
   told.clear();
   resetAnim();
   resetView();

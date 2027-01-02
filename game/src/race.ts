@@ -24,6 +24,7 @@ export const race = {
   list: [] as Listing[],
   draft: { maxPlayers: 8, difficulty: 'normal', length: 'quick', elements: 'own', order: 'random', leak: 'remove', public: false } as Settings,
   copied: false,
+  sharing: false, // opened the room to send it to friends
   watcher: false, // in a room only to watch it
   watching: 0, // the seat whose board is on screen
   doubt: [] as number[], // seats whose result this device could not reproduce
@@ -64,6 +65,7 @@ export const begin = (fn: (g: E.Game) => void) => { onBegin = fn; };
 export const inRace = () => !!race.room && race.room.phase !== 'lobby';
 
 export function quit() {
+  race.sharing = false;
   stay('');
   const old = ws;
   ws = null;
@@ -257,6 +259,21 @@ export function sign() {
 async function refresh() {
   try { race.list = ((await (await fetch('/api/rooms')).json()) as { rooms: Listing[] }).rooms; } catch { /* the next try may work */ }
 }
+/** A room by code only, ready to send to friends. */
+export async function inviteFriends() {
+  if (race.busy) return;
+  race.draft.public = false;
+  race.sharing = true;
+  await create();
+}
+
+/** The phone's share sheet where there is one, the clipboard otherwise. */
+export async function share() {
+  const url = `${location.origin}/?room=${race.room?.code}`;
+  if (!navigator.share) return copyLink();
+  try { await navigator.share({ title: 'Lục Linh', url }); } catch { /* closed: the buttons are still there */ }
+}
+
 export async function copyLink() {
   try { await navigator.clipboard.writeText(`${location.origin}/?room=${race.room?.code}`); race.copied = true; } catch { /* the code is on screen */ }
 }
@@ -371,7 +388,7 @@ function entryHtml(t: T, btn: Btn, bits: Bits) {
     <div class="hero">${LOGO}<h1>${t('Lục Linh', 'Six Spirits')}</h1><p class="dim">${t('Đua thủ thành, tối đa 8 người', 'Tower defense race, up to 8 players')}</p></div>
     <label>${t('Tên khi chơi', 'Player name')}<input data-field="name" maxlength="16" autocomplete="nickname" placeholder="${t('Ví dụ: Minh', 'Example: Minh')}"></label>
     ${race.code.length === 5 ? `<p class="dim">${t('Bạn được mời vào phòng', 'You are invited to room')} <b>${esc(race.code)}</b></p>` : ''}
-    ${btn('mp:sign', t('Chơi ngay (khách)', 'Play now (guest)'), { cls: 'go wide' })}${errorLine(t)}
+    ${btn('mp:sign', t('Vào sảnh đua', 'Race lobby'), { cls: 'go wide' })}${errorLine(t)}
     <div class="sx-grow"></div>${guideBtn(t, btn)}${btn('mp:solo', t('Chơi đơn', 'Play solo'), { cls: 'wide' })}</div>`;
 }
 
@@ -389,7 +406,8 @@ function lobbyListHtml(t: T, btn: Btn, bits: Bits) {
   };
   const empty = race.tab === 'live' ? t('Chưa có trận nào đang đấu.', 'No race is running.') : t('Chưa có phòng công khai. Tạo một phòng đi.', 'No public rooms yet. Create one.');
   return `<div class="page col"><img class="sx-scene" src="${sceneUrl}" alt=""><div class="sx-row"><h1 class="sx-grow">${t('Sảnh', 'Lobby')}</h1>${btn('mp:rename', esc(race.name))}${help(t, btn)}${other(btn, bits.lang)}</div>
-    <div class="sx-row">${btn('mp:new', t('Tạo phòng', 'Create room'), { cls: 'go' })}<input class="sx-grow" data-field="code" maxlength="5" autocapitalize="characters" autocomplete="off" aria-label="${t('Nhập mã phòng', 'Room code')}" placeholder="${t('Nhập mã phòng', 'Room code')}">${btn('mp:join', t('Vào', 'Join'), { off: race.busy })}</div>${errorLine(t)}
+    <div class="sx-row">${btn('mp:invite', t('Mời bạn đua', 'Invite friends to race'), { cls: 'go wide tall', off: race.busy })}</div>
+    <div class="sx-row">${btn('mp:new', t('Tạo phòng', 'Create room'))}<input class="sx-grow" data-field="code" maxlength="5" autocapitalize="characters" autocomplete="off" aria-label="${t('Nhập mã phòng', 'Room code')}" placeholder="${t('Nhập mã phòng', 'Room code')}">${btn('mp:join', t('Vào', 'Join'), { off: race.busy })}</div>${errorLine(t)}
     <nav class="sx-tabs">${btn('mptab:waiting', `${t('Đang chờ', 'Waiting')} · ${waiting.length}`, { on: race.tab === 'waiting' })}${btn('mptab:live', `${t('Đang đấu', 'Playing')} · ${live.length}`, { on: race.tab === 'live' })}</nav>
     <div class="sx-row"><div class="sx-seg sx-grow">${[['all', t('Tất cả', 'All')], ...bits.difficulties].map(([k, label]) => btn(`mplevel:${k}`, label, { on: race.level === k })).join('')}</div>${race.tab === 'waiting' ? btn('mp:open', `${race.openOnly ? '✓ ' : ''}${t('Còn chỗ', 'Open')}`, { on: race.openOnly }) : ''}</div>
     ${rooms.length ? `<div class="sx-list">${rooms.slice(race.page * PAGE, (race.page + 1) * PAGE).map(row).join('')}</div>` : `<p class="dim">${empty}</p>`}
@@ -428,6 +446,7 @@ function roomHtml(t: T, btn: Btn, bits: Bits, room: View) {
     : btn('mp:ready', me?.ready ? t('Bỏ sẵn sàng', 'Not ready') : t('Sẵn sàng', 'Ready'), { cls: 'go wide' });
   return `<div class="page col"><div class="sx-row">${back(t, btn, 'mp:leave')}<h1 class="sx-grow">${t('Phòng của', 'Room of')} ${esc(name)}</h1>${help(t, btn)}${other(btn, bits.lang)}</div>
     <div class="card sx-row"><div class="sx-grow"><span class="dim">${t('Mã phòng', 'Room code')}</span><b class="code">${room.code}</b></div>${btn('mp:copy', race.copied ? t('Đã chép', 'Copied') : t('Chép liên kết', 'Copy link'))}</div>
+    ${race.sharing ? btn('mp:share', t('Gửi liên kết cho bạn', 'Send the link to friends'), { cls: 'go wide' }) : ''}
     <p class="dim">${[label(bits.difficulties, s.difficulty), label(bits.lengths, s.length), elementsName(t, s.elements), s.order === 'fixed' ? t('đợt cố định', 'fixed waves') : t('đợt ngẫu nhiên', 'random waves'), s.leak === 'loop' ? t('quái đi lại', 'leaks walk again') : t('quái lọt biến mất', 'leaks vanish'), s.public ? t('công khai', 'public') : t('có mã', 'code only')].join(' · ')}</p>
     ${banHtml(t, btn, bits, s, host)}<ul class="sx-board">${rows}${empty}</ul>${errorLine(t)}<div class="sx-grow"></div>${go}</div>`;
 }
