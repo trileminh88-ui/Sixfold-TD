@@ -163,3 +163,10 @@ test('the same seed and the same commands give the same game', () => {
   const c = E.replay(a.config, JSON.parse(JSON.stringify(a.log)), a.ticks);
   assert.equal(E.fingerprint(c), E.fingerprint(a));
 });
+
+test('interest due is what the wave end pays, and says when it is at the limit', () => {
+  const g = E.createGame({ seed: 3 });
+  assert.deepEqual(E.interestDue(g), { amount: 4, capped: false });
+  g.gold = 500;
+  assert.deepEqual(E.interestDue(g), { amount: 7, capped: true });
+});

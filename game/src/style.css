@@ -55,8 +55,20 @@ button.go .mk, button.danger .mk, .sheet .acts button.up .mk { fill: currentColo
 .hud > .cell.help { grid-column: 4; grid-row: 1 / span 2; height: 100%; }
 .chips.hud > .cell.help { grid-row: 1; }
 /* Wave, lives and gold sit on one line each, so the HUD takes less of the board. */
-.hud .cell.top, .chips.hud > .cell.top { flex-direction: row; gap: 5px; height: 28px; }
-.chips.hud > .cell.help { min-height: 28px; height: 28px; }
+.hud .cell.top, .chips.hud > .cell.top { flex-direction: row; gap: 5px; height: 38px; }
+/* Gold over the interest it will earn; gold-coloured once holding more would add nothing. */
+.hud .cell.top.money, .chips.hud > .cell.top.money { flex-direction: column; gap: 0; }
+.cell.money b { line-height: 18px; }
+.cell.money small { font-size: 11px; line-height: 14px; }
+.cell.money small.capped { color: var(--gold); }
+.chips.hud > .cell.help { min-height: 38px; height: 38px; }
+.payday { position: absolute; z-index: 4; pointer-events: none; border-radius: 4px; animation: payday-glow 1.2s both; }
+.payday b { position: absolute; left: 0; right: 0; top: 100%; text-align: center; white-space: nowrap; font-size: 20px; line-height: 24px; color: var(--gold); text-shadow: 0 2px 3px #000, 0 0 6px #000; animation: payday-rise 1.8s both; }
+.payday b span { font-size: 15px; }
+.payday b .mk { width: 16px; height: 16px; }
+@keyframes payday-glow { 0%, 100% { transform: scale(1); box-shadow: none; } 25%, 60% { transform: scale(1.08); box-shadow: 0 0 0 3px var(--gold), 0 0 14px var(--gold); } }
+@keyframes payday-rise { 0% { transform: translateY(8px) scale(.6); opacity: 0; } 20% { transform: translateY(0) scale(1.25); opacity: 1; } 70% { opacity: 1; } 100% { transform: translateY(22px) scale(1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .payday { animation: none; box-shadow: 0 0 0 3px var(--gold); } .payday b { animation: none; } }
 .score { font-size: 17px; }
 .legend { color: var(--dim); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; }

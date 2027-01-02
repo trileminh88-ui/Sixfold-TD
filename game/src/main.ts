@@ -188,9 +188,10 @@ function topHtml(g: E.Game) {
   const w = E.waveOf(g), next = g.wave < E.totalWaves(g) ? E.waveOf(g, g.wave + 1) : null;
   const know = hasElement(g);
   const own = ownHtml(g);
+  const due = E.interestDue(g), rate = Math.round(E.interestRate(g) * 100);
   const counts = `<span class="cell top"><b class="gold">${mk('wave')}${g.wave}/${E.totalWaves(g)}</b></span>
     <span class="cell top"><b>${mk('lives')}${g.lives}</b></span>
-    <span class="cell top"><b>${mk('gold')}${g.gold}</b><small aria-label="${T('lãi', 'rate')} ${Math.round(E.interestRate(g) * 100)}%">+${Math.round(E.interestRate(g) * 100)}%</small></span>
+    <span class="cell top money"><b>${mk('gold')}${g.gold}</b><small${due.capped ? ' class="capped"' : ''} aria-label="${T('lãi', 'interest')} ${rate}%, +${due.amount}${due.capped ? T(', tối đa', ', at the limit') : ''}">${rate}% (${mk('gold')}+${due.amount})</small></span>
     <button data-act="help" class="cell help" aria-label="${T('Cách chơi', 'How to play')}" aria-pressed="${help}">?</button>`;
   const trait = (t?: Trait) => (t ? T(...TRAIT_SHORT[t]) : '');
   const armorWord = (a: Armor) => armorName(a);
@@ -1127,6 +1128,34 @@ addEventListener('keydown', unlock);
 addEventListener('click', unlock);
 
 let onScreen: E.Game | null = null;
+
+// Interest arriving, or its rate going up: the gold box lights up and the news drops out of it. It lives
+// outside the HUD, which is rebuilt on every coin and would restart the animation.
+let paidSeen: { game: E.Game; total: number; invest: number } | null = null;
+function payday(g: E.Game | null) {
+  const seen = g && paidSeen?.game === g ? paidSeen : null;
+  let got = seen ? g!.interestPaid - seen.total : 0, raised = seen ? g!.invest - seen.invest : 0;
+  paidSeen = g && { game: g, total: g.interestPaid, invest: g.invest };
+  const cell = ui.top.querySelector('.money');
+  if (!cell) { app.querySelector('.payday')?.remove(); return; }
+  if (got <= 0 && raised <= 0) return;
+  // the two can land a frame apart: what is still on screen is said again with the new one
+  const old = app.querySelector<HTMLElement>('.payday');
+  got += Number(old?.dataset.got ?? 0);
+  raised += Number(old?.dataset.raised ?? 0);
+  old?.remove();
+  const at = cell.getBoundingClientRect(), base = app.getBoundingClientRect();
+  const percent = (invest: number) => Math.round((RULES.interestBase + RULES.interestStep * invest) * 100);
+  const lines = [
+    got > 0 ? `${mk('gold')}+${got}` : '',
+    raised > 0 ? `<span>${T('Lãi', 'Interest')} ${percent(g!.invest - raised)}% → ${percent(g!.invest)}%</span>` : '',
+  ].filter(Boolean).join('<br>');
+  const fx = Object.assign(document.createElement('div'), { className: 'payday', innerHTML: `<b>${lines}</b>` });
+  Object.assign(fx.dataset, { got: String(got), raised: String(raised) });
+  Object.assign(fx.style, { left: `${at.left - base.left}px`, top: `${at.top - base.top}px`, width: `${at.width}px`, height: `${at.height}px` });
+  app.append(fx);
+  setTimeout(() => fx.remove(), 1800);
+}
 function frame(now: number) {
   // a hidden tab does not fast-forward a solo game, but a race goes on without its player
   const seconds = Math.min((now - last) / 1000, 0.25);
@@ -1156,6 +1185,7 @@ function frame(now: number) {
     show(ui.dock, '');
     show(ui.screen, screen);
     listen(null);
+    payday(null);
     draw();
     game = own;
     requestAnimationFrame(frame);
@@ -1177,6 +1207,7 @@ function frame(now: number) {
     if (el !== document.activeElement && el.value !== v) el.value = v;
   }
   listen(game);
+  payday(inMatch ? game : null);
   draw();
   requestAnimationFrame(frame);
 }

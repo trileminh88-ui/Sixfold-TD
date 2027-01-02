@@ -102,6 +102,7 @@ export interface Game {
   queued: number[]; // races only: waves called before the last one finished coming out
   open: number[]; // waves started and not yet cleared
   lastInterest: number;
+  interestPaid: number; // all of it so far; the screen announces each rise
   waves: Wave[];
   rng: number;
   nextId: number;
@@ -126,7 +127,7 @@ export function createGame(config: Partial<Config> & { seed: number }): Game {
   const g: Game = {
     config: c, phase: 'prep', ticks: 0, log: [], wave: 1, gold: RULES.startGold, goldPart: 0, lives: RULES.lives,
     levels: Object.fromEntries(ELEMENTS.map((e) => [e, 0])) as Record<Element, number>,
-    invest: 0, towers: [], creeps: [], zones: [], fx: [], toSpawn: 0, spawnTimer: 0, spawning: 0, queued: [], open: [], lastInterest: 0,
+    invest: 0, towers: [], creeps: [], zones: [], fx: [], toSpawn: 0, spawnTimer: 0, spawning: 0, queued: [], open: [], lastInterest: 0, interestPaid: 0,
     waves: LENGTHS[c.length].waves.map((w) => ({ ...w })), rng: c.seed | 0, nextId: 1, lastSummon: null, randomInterest: false, rolled: 0, waiting: [], dealt: {}, kills: 0,
   };
   if (c.randomWaves) {
@@ -329,9 +330,16 @@ function spawn(g: Game, wave: number) {
 /** Waves cleared in order; a later wave finished first waits for the earlier ones. */
 export const clearedWaves = (g: Game) => (g.open.length ? g.open[0] - 1 : g.phase === 'prep' || g.phase === 'pick' ? g.wave - 1 : g.wave);
 
-function endWave(g: Game, wave: number) {
+/** What a wave would pay in interest on the gold held now; `capped` when holding more would add nothing. */
+export function interestDue(g: Game, wave = g.open[0] ?? g.wave) {
   const cap = Math.floor(bounty(g, wave) * RULES.creepsPerWave * RULES.interestCapOfBounty);
-  g.lastInterest = Math.min(Math.floor(g.gold * interestRate(g)), cap);
+  const raw = Math.floor(g.gold * interestRate(g));
+  return { amount: Math.min(raw, cap), capped: raw >= cap };
+}
+
+function endWave(g: Game, wave: number) {
+  g.lastInterest = interestDue(g, wave).amount;
+  g.interestPaid += g.lastInterest;
   g.gold += g.lastInterest;
   g.open.splice(g.open.indexOf(wave), 1);
   g.creeps = g.creeps.filter((c) => !c.decoy || c.wave !== wave);
