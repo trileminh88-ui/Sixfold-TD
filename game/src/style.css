@@ -99,16 +99,20 @@ button.go .mk, button.danger .mk, .sheet .acts button.up .mk { fill: currentColo
 #dock .left { min-width: 104px; border: 1px solid var(--line); border-radius: 4px; display: flex; flex-direction: column; justify-content: center; line-height: 15px; }
 
 #sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; }
-.tray { display: flex; height: 68px; background: var(--card); border-top: 1px solid var(--line); }
+.tray { display: flex; height: 72px; background: var(--card); border-top: 1px solid var(--line); }
 .tray .slots { flex: 1; min-width: 0; display: flex; overflow-x: auto; }
 .tray .slot { position: relative; white-space: nowrap; min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; border-top: 3px solid transparent; border-radius: 0; background: none; padding: 0 1px; font-size: 11px; line-height: 13px; }
 .tray .mine { position: absolute; top: 1px; right: 2px; line-height: 0; }
 .tray .mine img.el { width: 12px; height: 12px; }
-.tray .beats { color: var(--dim); font-size: 10px; line-height: 13px; }
+.tray .beats { color: var(--dim); font-size: 10px; line-height: 12px; }
 .tray .beats img.el { width: 12px; height: 12px; vertical-align: -2px; }
 .tray .slot[aria-pressed="true"] { border-top-color: var(--gold); background: var(--on); box-shadow: none; }
-.tray .slot small { color: var(--gold); font-size: 10px; line-height: 13px; }
-.tray .slot .badge, .tray .slot img.art { width: 22px; height: 22px; }
+.tray .slot small { color: var(--gold); font-size: 10px; line-height: 12px; }
+.atk { color: var(--ink); white-space: nowrap; }
+.tray .atk { font-size: 10px; line-height: 12px; }
+.tray .slot { min-width: 46px; }
+.tray .atk .mk { width: 9px; height: 9px; }
+.tray .slot .badge, .tray .slot img.art { width: 19px; height: 19px; }
 .x { width: 40px; flex: none; padding: 0; font-size: 18px; }
 #top p.note { margin: 0; padding: 5px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; pointer-events: none; }
 .bar { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; background: var(--card); border-top: 2px solid var(--gold); }

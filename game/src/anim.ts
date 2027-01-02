@@ -3,6 +3,7 @@ import { play } from './sound.ts';
 // Everything here is cosmetic and runs on wall-clock time, so 4× speed stays readable.
 import META from './flight/meta.json';
 import { TOWERS } from './towers.ts';
+import { UNITS_PER_CELL } from './map.ts';
 
 const FX_FILES = import.meta.glob<string>('./fx/*.{png,webp}', { eager: true, query: '?inline', import: 'default' });
 const strips = new Map<string, HTMLImageElement>();
@@ -31,7 +32,7 @@ for (const path of Object.keys(AIR_FILES)) picture(AIR_FILES, path);
 for (const path of Object.keys(AURA_FILES)) picture(AURA_FILES, path);
 
 /** Plays the drawn attack from the tower to its target. Beams reach across; solid things fly at their own size. */
-function travel(ctx: CanvasRenderingContext2D, s: Shot, key: string, u: number, cell: number, p: number) {
+function travel(ctx: CanvasRenderingContext2D, s: Shot, key: string, u: number, cell: number, p: number, longest = p * 3) {
   const img = picture(AIR_FILES, `./flight/${key}.webp`);
   if (!img) return;
   const [w, h, n, mx, my, tx, ty, mode, ...mid] = AIR[key];
@@ -44,7 +45,7 @@ function travel(ctx: CanvasRenderingContext2D, s: Shot, key: string, u: number, 
   if (mode === 0) {
     ctx.translate(s.fromX * cell, s.fromY * cell);
     ctx.rotate(turn);
-    const reach = Math.max(p * 0.6, Math.min(p * 3, Math.hypot(ax, ay) / Math.hypot(tx - mx, ty - my)));
+    const reach = Math.max(p * 0.6, Math.min(longest, Math.hypot(ax, ay) / Math.hypot(tx - mx, ty - my)));
     ctx.scale(right ? -reach : reach, p);
     ctx.drawImage(img, f * w, 0, w, h, -mx, -my, w, h);
   } else {
@@ -72,7 +73,7 @@ const PAL: Record<string, [string, string, string]> = {
   F: ['#9a1a10', '#f05a18', '#ffec80'], N: ['#14401c', '#5cbc3c', '#c8f070'], E: ['#3a1c0a', '#b8823c', '#fff0c0'], X: ['#3a3f4a', '#b9c0cc', '#ffffff'],
 };
 
-interface Shot { id: string; fromX: number; fromY: number; x: number; y: number; at: number; target?: number; power: number; plain: boolean }
+interface Shot { id: string; fromX: number; fromY: number; x: number; y: number; at: number; target?: number; power: number; plain: boolean; line?: { kind: 'helix' | 'boomerang'; hitX: number; hitY: number } }
 const last = new Map<number, { tick: number; at: number; id: string; ux: number; uy: number }>(); // per tower: last attack seen
 let shots: Shot[] = [];
 // towers whose big burst belongs to one moment only: a quake, a full charge, a bounty paid
@@ -94,7 +95,18 @@ export function seeAttack(uid: number, id: string, tick: number, x: number, y: n
   if (restart) { const el = TOWERS[id].attack; play(el !== 'C' ? el : id.startsWith('cannon') ? 'cannon' : 'arrow'); }
   const rare = RARE.test(id), proc = rare && power > (procs.get(uid) ?? 0);
   if (rare) procs.set(uid, power);
-  if ((restart || proc) && shots.length < 120) shots.push({ id, fromX: x + 0.5, fromY: y - 0.1, x: aim.x, y: aim.y, at: now, target, power, plain: rare && !proc });
+  if (!(restart || proc) || shots.length >= 120) return;
+  const shot: Shot = { id, fromX: x + 0.5, fromY: y - 0.1, x: aim.x, y: aim.y, at: now, target, power, plain: rare && !proc };
+  // these two strike a whole line: the drawing goes to the end of the reach, not just to the creep
+  const skill = TOWERS[id].skill;
+  if (skill?.t === 'helix' || skill?.t === 'boomerang') {
+    const reach = (skill.t === 'helix' ? TOWERS[id].range : skill.reach) / UNITS_PER_CELL / far;
+    shot.line = { kind: skill.t, hitX: aim.x, hitY: aim.y };
+    shot.x = x + 0.5 + (aim.x - x - 0.5) * reach;
+    shot.y = y + 0.5 + (aim.y - y - 0.5) * reach;
+    shot.target = undefined;
+  }
+  shots.push(shot);
 }
 
 // sprites drawn looking to one side turn to face their target; the rest look straight ahead
@@ -226,6 +238,30 @@ function owlHit(ctx: CanvasRenderingContext2D, x: number, y: number, i: number, 
   }
 }
 
+const ICE_FLIGHT = 340, LEAF_FLIGHT = 620; // ms
+
+/** Mộc Tinh's leaf ring: spins out to the end of its reach and comes back. */
+function leafRing(ctx: CanvasRenderingContext2D, s: Shot, key: string, u: number, cell: number, p: number) {
+  const img = picture(AIR_FILES, `./flight/${key}.webp`);
+  if (!img) return;
+  const [w, h, , , , , , , ...mid] = AIR[key];
+  const f = 4; // the clean three-leaf frame
+  ctx.imageSmoothingEnabled = false;
+  for (const back of [0.09, 0.045, 0]) { // two fading copies behind it
+    const v = u - back;
+    if (v < 0) continue;
+    const out = Math.sin(v * Math.PI), side = Math.sin(v * Math.PI * 2) * 0.35;
+    const ax = s.x - s.fromX, ay = s.y - s.fromY, d = Math.hypot(ax, ay) || 1;
+    ctx.save();
+    ctx.globalAlpha = back ? 0.35 : 1;
+    ctx.translate((s.fromX + ax * out - (ay / d) * side) * cell, (s.fromY + ay * out + (ax / d) * side) * cell);
+    ctx.rotate(v * Math.PI * 10);
+    ctx.scale(p * 1.8, p * 1.8);
+    ctx.drawImage(img, f * w, 0, w, h, -mid[f * 2], -mid[f * 2 + 1], w, h);
+    ctx.restore();
+  }
+}
+
 /** Towers with no drawn projectile: an arrow, a rolling rock, or an orb in their colour. */
 function flight(ctx: CanvasRenderingContext2D, s: Shot, u: number, cell: number, p: number) {
   const attack = TOWERS[s.id].attack, pal = PAL[attack === 'C' ? 'X' : attack];
@@ -260,12 +296,21 @@ export function drawShots(ctx: CanvasRenderingContext2D, cell: number, size: num
     // the shot and its burst stay on the creep while it lives, also at 2x and 4x
     const q = s.target === undefined ? undefined : where(s.target);
     if (q) { s.x = q.x; s.y = q.y; }
-    if (age < FLIGHT) {
+    if (s.line?.kind === 'boomerang') {
+      if (age >= LEAF_FLIGHT) return false;
+      leafRing(ctx, s, key, age / LEAF_FLIGHT, cell, p);
+      const j = Math.floor((age - 90) / FRAME), burst = strip(key); // it cuts the creep on the way out
+      if (burst && j >= 0 && j < burst.naturalWidth / SIZE) ctx.drawImage(burst, j * SIZE, 0, SIZE, SIZE, s.line.hitX * cell - 48 * p, s.line.hitY * cell - 68 * p, SIZE * p, SIZE * p);
+      return true;
+    }
+    const flying = s.line ? ICE_FLIGHT : FLIGHT;
+    if (age < flying) {
+      if (s.line) { travel(ctx, s, key, age / flying, cell, p * 1.5, Infinity); return true; }
       if (AIR[key] && key !== 'D1') travel(ctx, s, key, age / FLIGHT, cell, p);
       else if (s.id !== 'L5') flight(ctx, s, age / FLIGHT, cell, p); // the pure elephant strikes from the sky
       return true;
     }
-    const i = Math.floor((age - FLIGHT) / FRAME);
+    const i = Math.floor((age - flying) / FRAME);
     if (s.id.startsWith('cannon') || s.id === 'D1') {
       if (i >= HIT) return false;
       (s.id === 'D1' ? owlHit : cannonHit)(ctx, s.x * cell, s.y * cell, i, p);
