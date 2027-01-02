@@ -338,7 +338,8 @@ app.addEventListener('click', (ev) => {
     else if (arg === 'join') MP.enter();
     else if (arg === 'start') MP.start();
     else if (arg === 'ready') MP.ready(!MP.race.room?.players.find((p) => p.id === MP.race.you)?.ready);
-  } else if (act === 'mplen') MP.configure({ length: arg as Length });
+  } else if (act === 'mpkick') MP.kick(Number(arg));
+  else if (act === 'mplen') MP.configure({ length: arg as Length });
   else if (act === 'mpdiff') MP.configure({ difficulty: arg as Difficulty });
   else if (act === 'mpleak') MP.configure({ leak: arg as LeakRule });
   else if (act === 'mpnone') return; else if (act === 'speed') speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;

@@ -68,6 +68,14 @@ export class RaceRoom {
       ws.send(JSON.stringify({ t: 'welcome', you: p.id, token: p.token, seed: room.phase === 'lobby' ? undefined : room.seed }));
     } else if (me === undefined) return;
     else if (m.t === 'settings') R.configure(room, me, m);
+    else if (m.t === 'kick') {
+      if (!R.kick(room, me, Number(m.id))) return;
+      for (const s of this.ctx.getWebSockets()) if (s.deserializeAttachment()?.id === Number(m.id)) {
+        s.send(JSON.stringify({ t: 'refused', why: 'kicked' }));
+        s.serializeAttachment(null);
+        s.close(1000);
+      }
+    }
     else if (m.t === 'ready') R.ready(room, me, !!m.on);
     else if (m.t === 'start') {
       if (R.start(room, me, random32() | 0, now)) for (const s of this.ctx.getWebSockets()) s.send(JSON.stringify({ t: 'begin', seed: room.seed, settings: room.settings }));

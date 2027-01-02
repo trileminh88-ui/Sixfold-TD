@@ -21,6 +21,8 @@ export interface Room {
   code: string; phase: 'lobby' | 'race' | 'done';
   settings: Settings; players: Player[]; host: number; nextId: number;
   seed: number;
+  /** Seats the host has removed; their tokens stay out of this room. */
+  banned?: string[];
   /** The wave scheduled or running, and when it starts. */
   wave: number; waveAt: number;
 }
@@ -31,11 +33,12 @@ export const newRoom = (code: string): Room => ({
 
 export const cleanName = (raw: unknown) => String(raw ?? '').replace(/[\u0000-\u001f<>&"']/g, '').trim().slice(0, 16);
 
-export type Refusal = 'full' | 'started' | 'name';
+export type Refusal = 'full' | 'started' | 'name' | 'kicked';
 
 /** A returning token takes its seat back; anyone else may only join a lobby. */
 export function join(r: Room, name: unknown, token: unknown, newToken: string, now: number): Player | Refusal {
   sweep(r, now);
+  if (r.banned?.includes(String(token))) return 'kicked';
   const old = r.players.find((p) => p.token === token);
   if (old) { old.offlineAt = null; return old; }
   if (r.phase !== 'lobby') return 'started';
@@ -74,6 +77,15 @@ export function configure(r: Room, id: number, s: Partial<Settings>): boolean {
   if (s.difficulty && s.difficulty in COUNTDOWN_MS) r.settings.difficulty = s.difficulty;
   if (s.leak === 'remove' || s.leak === 'loop') r.settings.leak = s.leak;
   if (s.length && s.length in WAVES) r.settings.length = s.length;
+  return true;
+}
+
+/** The host may remove anyone else while the room is still waiting. */
+export function kick(r: Room, id: number, target: number): boolean {
+  const p = r.players.find((x) => x.id === target);
+  if (!p || r.phase !== 'lobby' || id !== r.host || target === id) return false;
+  (r.banned ??= []).push(p.token);
+  r.players = r.players.filter((x) => x !== p);
   return true;
 }
 

@@ -50,3 +50,15 @@ test('rejoin inside two minutes, out after; ranking by survival, lives, gold', (
   assert.equal(r.phase, 'done');
   assert.ok(!JSON.stringify(R.view(r, 0)).includes('tok-'));
 });
+
+test('only the host removes a player, only in the lobby, and they stay out', () => {
+  const r = R.newRoom('ABCDE');
+  const a = R.join(r, 'A', null, 'tok-a', 0) as R.Player, b = R.join(r, 'B', null, 'tok-b', 0) as R.Player;
+  assert.equal(R.kick(r, b.id, a.id), false);
+  assert.equal(R.kick(r, a.id, a.id), false);
+  assert.equal(R.kick(r, a.id, b.id), true);
+  assert.equal(r.players.length, 1);
+  assert.equal(R.join(r, 'B', 'tok-b', 'x', 0), 'kicked');
+  const started = race();
+  assert.equal(R.kick(started.r, started.a.id, started.b.id), false);
+});
