@@ -142,6 +142,7 @@ export class RaceRoom {
       }
     }
     else if (m.t === 'ban') { if (!R.configure(room, me, { ban: m.mode })) return; }
+    else if (m.t === 'settings') { if (!R.configure(room, me, (m.settings ?? {}) as Partial<R.Settings>)) return; }
     else if (m.t === 'ready') R.ready(room, me, !!m.on);
     else if (m.t === 'start') {
       if (R.start(room, me, random32() | 0, now)) for (const s of this.ctx.getWebSockets()) if (s.deserializeAttachment()?.id !== undefined) s.send(JSON.stringify({ t: 'begin', seed: room.seed, settings: room.settings }));

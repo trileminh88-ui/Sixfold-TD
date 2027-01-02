@@ -27,6 +27,7 @@ export const race = {
   draft: { maxPlayers: 8, difficulty: 'normal', length: 'quick', elements: 'own', order: 'random', leak: 'remove', public: false } as Settings,
   copied: false,
   sharing: false, // opened the room to send it to friends
+  edit: null as Settings | null, // the host is changing the settings of the open room
   watcher: false, // in a room only to watch it
   watching: 0, // the seat whose board is on screen
   doubt: [] as number[], // seats whose result this device could not reproduce
@@ -82,6 +83,7 @@ export function quit() {
 }
 
 function connect(code: string) {
+  race.edit = null;
   const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/rooms/${code}/ws`;
   let sock: WebSocket;
   try { sock = new WebSocket(url); } catch { race.error = 'net'; race.busy = false; return; }
@@ -280,6 +282,14 @@ export async function copyLink() {
   try { await navigator.clipboard.writeText(`${location.origin}/?room=${race.room?.code}`); race.copied = true; } catch { /* the code is on screen */ }
 }
 export const start = () => send({ t: 'start' });
+export function editSettings() { if (race.room) race.edit = { ...race.room.settings }; }
+export function closeSettings() { race.edit = null; }
+export function saveSettings() {
+  if (!race.edit) return;
+  const { maxPlayers, difficulty, length, elements, order, leak, public: open } = race.edit;
+  send({ t: 'settings', settings: { maxPlayers, difficulty, length, elements, order, leak, public: open } });
+  race.edit = null;
+}
 /** Two taps on the same seat remove it. */
 export function kick(id: number) {
   if (race.asked !== id) { race.asked = id; return; }
@@ -418,11 +428,12 @@ function lobbyListHtml(t: T, btn: Btn, bits: Bits) {
     <div class="sx-row">${guideBtn(t, btn)}${btn('mp:solo', t('Chơi đơn', 'Play solo'), { cls: 'wide' })}</div></div>`;
 }
 
-function createHtml(t: T, btn: Btn, bits: Bits) {
-  const d = race.draft;
+/** The settings of a new room, or of the open one when its host changes them. */
+function createHtml(t: T, btn: Btn, bits: Bits, room?: View) {
+  const d = room ? race.edit! : race.draft;
   const field = (label: string, key: keyof Settings, list: [string, string][]) =>
-    `<div class="sx-field"><span class="dim">${label}</span><div class="sx-seg">${list.map(([k, text]) => btn(`mpset:${key}=${k}`, text, { on: String(d[key]) === k })).join('')}</div></div>`;
-  return `<div class="page col"><div class="sx-row">${back(t, btn, 'mp:lobby')}<h1 class="sx-grow">${t('Tạo phòng', 'Create room')}</h1>${help(t, btn)}${other(btn, bits.lang)}</div>
+    `<div class="sx-field"><span class="dim">${label}</span><div class="sx-seg">${list.map(([k, text]) => btn(`mpset:${key}=${k}`, text, { on: String(d[key]) === k, off: key === 'maxPlayers' && Number(k) < (room?.players.length ?? 0) })).join('')}</div></div>`;
+  return `<div class="page col"><div class="sx-row">${back(t, btn, room ? 'mp:unedit' : 'mp:lobby')}<h1 class="sx-grow">${room ? t('Đổi cài đặt', 'Change settings') : t('Tạo phòng', 'Create room')}</h1>${help(t, btn)}${other(btn, bits.lang)}</div>
     ${field(t('Số người tối đa', 'Players'), 'maxPlayers', [['2', '2'], ['4', '4'], ['6', '6'], ['8', '8']])}
     ${field(t('Độ dài', 'Length'), 'length', bits.lengths)}
     ${field(t('Độ khó', 'Difficulty'), 'difficulty', bits.difficulties)}
@@ -430,7 +441,8 @@ function createHtml(t: T, btn: Btn, bits: Bits) {
     ${field(t('Thứ tự đợt (giống nhau cả phòng)', 'Wave order (same for all)'), 'order', [['random', t('Ngẫu nhiên', 'Random')], ['fixed', t('Cố định', 'Fixed')]])}
     ${field(t('Quái lọt hết đường', 'A creep that gets through'), 'leak', [['remove', t('Biến mất', 'Is gone')], ['loop', t('Đi lại từ đầu', 'Walks again')]])}
     ${field(t('Ai vào được', 'Who can join'), 'public', [['false', t('Có mã', 'With the code')], ['true', t('Công khai', 'Public')]])}
-    ${errorLine(t)}<div class="sx-grow"></div>${btn('mp:create', t('Tạo phòng', 'Create room'), { cls: 'go wide', off: race.busy })}</div>`;
+    ${room ? `<p class="dim">${t('Đổi cách chơi thì mọi người cần bấm Sẵn sàng lại.', 'Changing the rules asks everyone to get ready again.')}</p>` : ''}
+    ${errorLine(t)}<div class="sx-grow"></div>${room ? btn('mp:save', t('Lưu', 'Save'), { cls: 'go wide' }) : btn('mp:create', t('Tạo phòng', 'Create room'), { cls: 'go wide', off: race.busy })}</div>`;
 }
 
 function roomHtml(t: T, btn: Btn, bits: Bits, room: View) {
@@ -450,11 +462,14 @@ function roomHtml(t: T, btn: Btn, bits: Bits, room: View) {
     <div class="card sx-row"><div class="sx-grow"><span class="dim">${t('Mã phòng', 'Room code')}</span><b class="code">${room.code}</b></div>${btn('mp:copy', race.copied ? t('Đã chép', 'Copied') : t('Chép liên kết', 'Copy link'))}</div>
     ${race.sharing ? btn('mp:share', t('Gửi liên kết cho bạn', 'Send the link to friends'), { cls: 'go wide' }) : ''}
     <p class="dim">${[label(bits.difficulties, s.difficulty), label(bits.lengths, s.length), elementsName(t, s.elements), s.order === 'fixed' ? t('đợt cố định', 'fixed waves') : t('đợt ngẫu nhiên', 'random waves'), s.leak === 'loop' ? t('quái đi lại', 'leaks walk again') : t('quái lọt biến mất', 'leaks vanish'), s.public ? t('công khai', 'public') : t('có mã', 'code only')].join(' · ')}</p>
+    ${host ? btn('mp:edit', t('Đổi cài đặt', 'Change settings'), { cls: 'wide' }) : ''}
     ${banHtml(t, btn, bits, s, host)}<ul class="sx-board">${rows}${empty}</ul>${errorLine(t)}<div class="sx-grow"></div>${go}</div>`;
 }
 
 /** The screen for wherever the player is outside a match. */
 export function lobbyHtml(t: T, btn: Btn, bits: Bits) {
-  if (race.room) return roomHtml(t, btn, bits, race.room);
+  const room = race.room;
+  if (room && race.edit && room.phase === 'lobby' && room.host === race.you) return createHtml(t, btn, bits, room);
+  if (room) return roomHtml(t, btn, bits, room);
   return race.screen === 'lobby' ? lobbyListHtml(t, btn, bits) : race.screen === 'create' ? createHtml(t, btn, bits) : entryHtml(t, btn, bits);
 }

@@ -198,6 +198,7 @@ button.wide { min-height: 52px; }
 .sx-go { color: var(--gold); font-weight: 700; min-width: 40px; text-align: right; }
 .page .card.sx-row { padding: 10px; }
 .page .code { display: block; font-size: 22px; line-height: 28px; letter-spacing: 4px; user-select: all; }
+.sx-board.recap .art, .sx-board.recap .badge { width: 32px; height: 32px; object-fit: contain; flex: none; }
 .sx-board { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .sx-item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 2px 12px; background: var(--card); border: 1px solid transparent; border-radius: 4px; }
 .sx-item > span:last-child:not(.sx-grow), .sx-item > small:last-child { margin-left: auto; }

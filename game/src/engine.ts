@@ -107,7 +107,8 @@ export interface Game {
   lastSummon: Element | 'interest' | null;
   randomInterest: boolean; // random mode grants interest at most once
   waiting: Element[]; // elementals picked but not yet called
-  dealt: Record<string, number>; // damage done per tower line, for balancing
+  dealt: Record<string, number>; // damage done per tower line, for balancing and the end screen
+  kills: number;
 }
 
 function random(g: Game): number {
@@ -124,7 +125,7 @@ export function createGame(config: Partial<Config> & { seed: number }): Game {
     config: c, phase: 'prep', ticks: 0, log: [], wave: 1, gold: RULES.startGold, goldPart: 0, lives: RULES.lives,
     levels: Object.fromEntries(ELEMENTS.map((e) => [e, 0])) as Record<Element, number>,
     invest: 0, towers: [], creeps: [], zones: [], fx: [], toSpawn: 0, spawnTimer: 0, spawning: 0, queued: [], open: [], lastInterest: 0,
-    waves: LENGTHS[c.length].waves.map((w) => ({ ...w })), rng: c.seed | 0, nextId: 1, lastSummon: null, randomInterest: false, waiting: [], dealt: {},
+    waves: LENGTHS[c.length].waves.map((w) => ({ ...w })), rng: c.seed | 0, nextId: 1, lastSummon: null, randomInterest: false, waiting: [], dealt: {}, kills: 0,
   };
   if (c.randomWaves) {
     const first = RULES.fixedFirstWaves, last = g.waves.length - RULES.fixedLastWaves - 1;
@@ -693,6 +694,7 @@ function deaths(g: Game) {
         drawFx(g, 'ring', p, p, n.radius, n.attack, 0.12);
       }
       if (c.decoy) continue;
+      g.kills++;
       if (c.trait === 'heal') for (const v of around(g, p, TRAITS.healRange)) v.hp = Math.min(v.maxHp, v.hp + v.maxHp * TRAITS.healPart);
       if (c.boss) { g.levels[c.boss]++; continue; }
       const s = killer && TOWERS[killer.id].skill;

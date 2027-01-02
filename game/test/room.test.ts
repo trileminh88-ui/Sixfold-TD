@@ -75,6 +75,17 @@ test('settings chosen at creation: seat limit and the lobby line', () => {
   assert.equal(R.listing(r), null);
 });
 
+test('the host changes settings in the open room', () => {
+  const r = R.newRoom('ABCDE');
+  const a = seat(r, 'Tri'), b = seat(r, 'An');
+  seat(r, 'Lan');
+  R.ready(r, b.id, true);
+  R.configure(r, a.id, { maxPlayers: 2, public: true });
+  assert.deepEqual([r.settings.maxPlayers, b.ready], [8, true], 'no fewer seats than people; seats and listing keep ready');
+  R.configure(r, a.id, { difficulty: 'hard' });
+  assert.equal(b.ready, false, 'new rules: agree again');
+});
+
 test('command log: appended once, gaps reported, junk stripped', () => {
   const log: R.Entry[] = [];
   const e = (tick: number) => ({ tick, cmd: { t: 'start', evil: 'x' } });

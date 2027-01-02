@@ -143,6 +143,21 @@ let toast: { title: string; text: string; until: number } | null = null;
 const told = new Set<string>(); // notices already shown this game
 
 const tint = (e: Element) => `<b style="color:${ELEMENT_INFO[e].color}">${icon(e)} ${elementName(e)}</b>`;
+/** What the match added up to: gold, time, kills, towers, elements and the three towers that did the most damage. */
+function recap(g: E.Game) {
+  const line = (label: string, value: string) => `<li class="sx-item"><span class="sx-grow">${label}</span><small>${value}</small></li>`;
+  const secs = Math.round(g.ticks * RULES.tick);
+  const owned = ELEMENTS.filter((e) => g.levels[e]).map((e) => `${icon(e)} ${g.levels[e]}`).join(' &nbsp;');
+  const top = Object.entries(g.dealt).filter(([id]) => TOWERS[id] ?? TOWERS[`${id}1`]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const all = Object.values(g.dealt).reduce((a, b) => a + b, 0);
+  const best = top.map(([id, done]) => {
+    const key = TOWERS[id] ? id : `${id}1`;
+    return `<li class="sx-item">${badge(key)}<span class="sx-grow">${TOWERS[key][lang]}</span><small>${Math.round((done / all) * 100)}%</small></li>`;
+  }).join('');
+  return `<ol class="sx-board recap">${line(T('Vàng còn lại', 'Gold left'), `${mk('gold')}${g.gold}`)}${line(T('Thời gian đánh', 'Battle time'), `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`)}${line(T('Quái đã hạ', 'Creeps killed'), String(g.kills))}${line(T('Số trụ', 'Towers'), String(g.towers.filter((t) => !t.ghost).length))}${owned ? line(T('Nguyên tố', 'Elements'), owned) : ''}</ol>
+    ${best ? `<h2>${T('Trụ mạnh nhất', 'Top towers')}</h2><ol class="sx-board recap">${best}</ol>` : ''}`;
+}
+
 const armorTag = (a: Armor) => (a === 'C' ? `<b>${T('Giáp', 'Armour')} ${armorName(a)}</b>` : `<b style="color:${ELEMENT_INFO[a].color}">${icon(a)} ${T(`Giáp ${elementName(a)}`, `${elementName(a)} armour`)}</b>`);
 
 /** Which elements hit this armour harder or softer. The rest deal normal damage. */
@@ -408,15 +423,15 @@ function screenHtml() {
   if (MP.inRace() && (g.phase === 'won' || g.phase === 'lost')) {
     const others = MP.race.room!.players.find((p) => p.id !== MP.race.you && !p.out);
     const see = MP.race.room!.phase === 'race' && others ? btn(`mpsee:${others.id}`, T('Xem trận', 'Watch'), { cls: 'wide' }) : '';
-    return `<div class="page col">${MP.resultHtml(T)}<div class="sx-grow"></div>${see}${btn('menu', T('Rời phòng', 'Leave room'), { cls: 'go wide' })}</div>`;
+    return `<div class="page col">${MP.resultHtml(T)}${recap(g)}<div class="sx-grow"></div>${see}${btn('menu', T('Về sảnh', 'Back to lobby'), { cls: 'go wide' })}</div>`;
   }
   if (g.phase === 'won' || g.phase === 'lost') {
     const won = g.phase === 'won';
     const advice = won ? '' : `<div class="card summary">${g.gold >= EARLY_ASK_GOLD
       ? T(`Bạn còn <b class="gold">${mk('gold')}${g.gold}</b> chưa dùng. Xây thêm trụ dọc khúc cua rồi hãy gọi đợt.`, `You still had <b class="gold">${mk('gold')}${g.gold}</b> unspent. Build more towers along the bends before calling a wave.`)
       : T('Đặt trụ ở khúc cua để bắn được lâu hơn, và nâng cấp khi có vàng.', 'Put towers on the bends so they shoot longer, and upgrade when you have gold.')}</div>`;
-    return `<div class="page"><h1>${won ? T('Thắng!', 'Victory!') : T(`Thua ở đợt ${g.wave}`, `Lost on wave ${g.wave}`)}</h1><p class="score">${mk('wave')}${g.wave}/${E.totalWaves(g)} &nbsp; ${mk('lives')}${g.lives}</p>${advice}
-      <div class="row">${btn('new', T('Chơi lại', 'Play again'), { cls: 'go wide' })}</div><div class="row">${btn('menu', T('Đổi cài đặt', 'Change settings'), { cls: 'wide' })}</div></div>`;
+    return `<div class="page"><h1>${won ? T('Thắng!', 'Victory!') : T(`Thua ở đợt ${g.wave}`, `Lost on wave ${g.wave}`)}</h1><p class="score">${mk('wave')}${g.wave}/${E.totalWaves(g)} &nbsp; ${mk('lives')}${g.lives}</p>${advice}${recap(g)}
+      <div class="row">${btn('new', T('Chơi lại', 'Play again'), { cls: 'go wide' })}</div><div class="row">${btn('menu', T('Đổi cài đặt', 'Change settings'), { cls: 'wide' })}</div><div class="row">${btn('home', T('Về sảnh', 'Back to lobby'), { cls: 'wide' })}</div></div>`;
   }
   if (g.phase === 'pick') {
     return `<div class="page low"><h2>${T('Chọn 1: cấp nguyên tố hoặc tăng lãi', 'Pick one: an element level or more interest')}</h2>
@@ -477,12 +492,16 @@ app.addEventListener('click', (ev) => {
   else if (act === 'el') setup.randomElements = arg === 'random';
   else if (act === 'order') setup.randomWaves = arg === 'random';
   else if (act === 'new') { try { localStorage.setItem('sixfold-setup', JSON.stringify(setup)); } catch { /* not kept */ } game = E.createGame({ ...setup, seed: Math.floor(Math.random() * 2 ** 31) }); reset(); }
+  else if (act === 'home') { game = null; MP.race.screen = 'entry'; reset(); }
   else if (act === 'menu') {
     if (g && (g.phase === 'prep' || g.phase === 'wave') && !quitAsked) quitAsked = true;
     else { if (MP.inRace()) { MP.quit(); MP.race.screen = 'lobby'; } game = null; reset(); }
   } else if (act === 'mp') {
     const mp = MP.race;
     if (arg === 'sign') MP.sign();
+    else if (arg === 'edit') MP.editSettings();
+    else if (arg === 'unedit') MP.closeSettings();
+    else if (arg === 'save') MP.saveSettings();
     else if (arg === 'solo') mp.screen = 'solo';
     else if (arg === 'home' || arg === 'rename') { mp.screen = 'entry'; mp.code = ''; mp.error = ''; }
     else if (arg === 'lobby') { mp.screen = 'lobby'; mp.error = ''; }
@@ -513,7 +532,7 @@ app.addEventListener('click', (ev) => {
   else if (act === 'mplevel') { MP.race.level = arg as typeof MP.race.level; MP.race.page = 0; }
   else if (act === 'mpset') {
     const [key, value] = arg.split('=');
-    Object.assign(MP.race.draft, { [key]: key === 'maxPlayers' ? Number(value) : key === 'public' ? value === 'true' : value });
+    Object.assign(MP.race.edit ?? MP.race.draft, { [key]: key === 'maxPlayers' ? Number(value) : key === 'public' ? value === 'true' : value });
   }
   else if (act === 'mpnone') return; else if (act === 'speed') speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;
   else if (act === 'pause') paused = !paused;

@@ -89,10 +89,12 @@ export function sweep(r: Room, now: number) {
 
 export function configure(r: Room, id: number, s: Partial<Settings>): boolean {
   if (r.phase !== 'lobby' || id !== r.host) return false;
+  const rules = () => [r.settings.difficulty, r.settings.leak, r.settings.length, r.settings.elements, r.settings.order].join();
+  const before = rules();
   if (s.difficulty && s.difficulty in COUNTDOWN_MS) r.settings.difficulty = s.difficulty;
   if (s.leak === 'remove' || s.leak === 'loop') r.settings.leak = s.leak;
   if (s.length && s.length in WAVES) r.settings.length = s.length;
-  if ([2, 4, 6, 8].includes(s.maxPlayers!)) r.settings.maxPlayers = s.maxPlayers!;
+  if ([2, 4, 6, 8].includes(s.maxPlayers!) && s.maxPlayers! >= r.players.length) r.settings.maxPlayers = s.maxPlayers!;
   if (s.elements === 'own' || s.elements === 'same') r.settings.elements = s.elements;
   if (s.order === 'random' || s.order === 'fixed') r.settings.order = s.order;
   if (typeof s.public === 'boolean') r.settings.public = s.public;
@@ -100,6 +102,7 @@ export function configure(r: Room, id: number, s: Partial<Settings>): boolean {
     r.settings.ban = s.ban;
     for (const p of r.players) p.ready = false; // the towers on offer changed: everyone agrees again
   }
+  if (rules() !== before) for (const p of r.players) p.ready = false; // a different match: agree again
   return true;
 }
 
