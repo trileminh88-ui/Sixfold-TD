@@ -4,7 +4,7 @@ import { CYCLE, DIFFICULTY, ELEMENTS, ELEMENT_INFO, LENGTHS, RULES, TRAIT_INFO, 
 import * as E from './engine.ts';
 import * as MP from './race.ts';
 import { TOWERS, UPGRADES, upgradePrice } from './towers.ts';
-import { drawAura, drawCreeps, drawMotes, drawPosed, drawShots, drawUpgrade, resetAnim, seeAttack, upgradeHop } from './anim.ts';
+import { drawAura, drawBuff, drawCreeps, drawMotes, drawPosed, drawShots, drawUpgrade, resetAnim, seeAttack, upgradeHop } from './anim.ts';
 import { ambience, play, setSound, soundOn, unlock } from './sound.ts';
 import { drawMap, SKY_CELLS } from './board.ts';
 import './style.css';
@@ -554,7 +554,7 @@ function drawTower(t: E.Tower, cell: number) {
     for (let i = 0; i < def.tier; i++) ctx.fillRect(cx - cell * 0.28 + i * cell * 0.13, cy + cell * 0.24, cell * 0.09, cell * 0.09);
   }
   ctx.globalAlpha = 1;
-  if ((t.damage || t.speed) && E.active(game!)) { ctx.strokeStyle = '#fff8'; ctx.lineWidth = 1; ctx.strokeRect(t.x * cell + 1, t.y * cell + 1, cell - 2, cell - 2); }
+  if (((t.damage?.until ?? 0) > game!.ticks || (t.speed?.until ?? 0) > game!.ticks) && E.active(game!)) { ctx.strokeStyle = '#fff8'; ctx.lineWidth = 1; ctx.strokeRect(t.x * cell + 1, t.y * cell + 1, cell - 2, cell - 2); }
 }
 
 const TRAIT_MARK: Record<Trait, string> = { revive: '+', shield: '', fast: '»', heal: '♥', decoy: '?' };
@@ -628,6 +628,11 @@ function draw() {
   }
   // back rows first, so a tall figure overlaps the row behind it
   for (const t of [...game.towers].sort((a, b) => a.y - b.y)) drawTower(t, cell);
+  // after every tower, so a tall neighbour cannot hide the sword
+  for (const t of game.towers) {
+    const from = t.damage && t.damage.until > game.ticks && game.towers.find((o) => o.uid === t.damage!.by);
+    if (from) drawBuff(ctx, t.uid, t.damage!.until, TOWERS[from.id].tier - 1, from, t, cell, ART_CELLS, performance.now());
+  }
   const views = game.creeps.map((c) => {
     const armor = E.armorOf(game!, c.wave);
     const p = E.pointAt(c.dist);

@@ -76,7 +76,7 @@ interface Shot { id: string; fromX: number; fromY: number; x: number; y: number;
 const last = new Map<number, { tick: number; at: number; id: string; ux: number; uy: number }>(); // per tower: last attack seen
 let shots: Shot[] = [];
 
-export function resetAnim() { last.clear(); shots = []; seen.clear(); dying = []; grown.clear(); }
+export function resetAnim() { last.clear(); shots = []; seen.clear(); dying = []; grown.clear(); buffs.clear(); }
 
 /** Note a new attack. Positions are in cells. */
 export function seeAttack(uid: number, id: string, tick: number, x: number, y: number, aim: { x: number; y: number }, now: number, target?: number) {
@@ -407,4 +407,63 @@ export function drawMotes(ctx: CanvasRenderingContext2D, id: string, x: number, 
     bit(ctx, px, py, r, pal[1]);
     bit(ctx, px, py, r * 0.45, pal[2]);
   }
+}
+
+// ---- Trâu Vàng's buff, as approved: the wooden bell rings across to the friend, and a golden sword rises there ----
+const buffs = new Map<number, { until: number; at: number }>(); // per buffed tower: the buff last seen
+const RING = 400, SWORD = 900; // ms
+
+export function drawBuff(ctx: CanvasRenderingContext2D, uid: number, until: number, level: number,
+  from: { x: number; y: number }, to: { x: number; y: number }, cell: number, size: number, now: number) {
+  let seen = buffs.get(uid);
+  if (seen?.until !== until) buffs.set(uid, (seen = { until, at: now }));
+  const age = now - seen.at;
+  if (age >= RING + SWORD) return;
+  const p = (cell * size) / 40, gold = '#ffd02c', edge = '#6a3a06', light = '#fff6b0';
+  const cx = (to.x + 0.5) * cell, foot = (to.y + 0.9) * cell;
+  if (age < RING) { // three arcs of sound travelling from the bell to the friend
+    const ax = (from.x + 0.5) * cell, ay = (from.y + 0.2) * cell, ty = (to.y + 0.2) * cell;
+    const turn = Math.atan2(ty - ay, cx - ax);
+    for (let j = 0; j < 3; j++) {
+      const u = age / RING * 1.5 - j * 0.25;
+      if (u < 0 || u > 1) continue;
+      ctx.strokeStyle = j === 1 ? light : gold;
+      ctx.lineWidth = Math.max(1.5, 2 * p);
+      ctx.beginPath();
+      ctx.arc(ax + (cx - ax) * u, ay + (ty - ay) * u, (4 + u * 6) * p, turn - 0.9, turn + 0.9);
+      ctx.stroke();
+    }
+    return;
+  }
+  const u = (age - RING) / SWORD, h = (11 + level * 2) * p;
+  const x = cx, y = (to.y - 0.35) * cell - Math.min(1, u * 3) * 8 * p;
+  ctx.globalAlpha = u > 0.75 ? (1 - u) * 4 : 1;
+  ctx.strokeStyle = gold;
+  ctx.lineWidth = Math.max(1.5, 2 * p);
+  ctx.beginPath();
+  ctx.ellipse(cx, foot, (18 + Math.sin(u * 18) * 2) * p, (18 + Math.sin(u * 18) * 2) * p * 0.45, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  const shape = (points: number[][], fill: string) => {
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = Math.max(1, p);
+    ctx.beginPath();
+    for (const [dx, dy] of points) ctx.lineTo(x + dx * p, y + dy * p);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  };
+  const tip = h / p;
+  shape([[0, -tip], [3, 4 - tip], [3, 3], [-3, 3], [-3, 4 - tip]], gold); // blade
+  ctx.fillStyle = light;
+  ctx.fillRect(x - p * 0.6, y - h + 3 * p, p * 1.2, h - 2 * p);
+  shape([[-6, 3], [6, 3], [6, 6], [-6, 6]], '#d8960c'); // guard
+  shape([[-1.5, 6], [1.5, 6], [1.5, 11], [-1.5, 11]], '#96541e'); // grip
+  for (let i = 0; i < 3 + level; i++) { // sparks rising
+    const v = (u * 1.6 + i / (3 + level)) % 1, sx = cx + (i / (2 + level) - 0.5) * 30 * p, sy = foot - v * 34 * p;
+    ctx.fillStyle = i % 2 ? light : gold;
+    ctx.fillRect(sx - 2.5 * p, sy - 0.8 * p, 5 * p, 1.6 * p);
+    ctx.fillRect(sx - 0.8 * p, sy - 2.5 * p, 1.6 * p, 5 * p);
+  }
+  ctx.globalAlpha = 1;
 }

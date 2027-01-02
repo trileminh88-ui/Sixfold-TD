@@ -3,6 +3,8 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/19px system-ui, sans-serif; overflow: hidden; }
 #app { position: relative; max-width: 480px; height: 100vh; height: 100dvh; margin: 0 auto; overflow: hidden; }
+/* No double-tap zoom anywhere: Sell is tapped twice in a row. :where() keeps this weaker than the drag rules. */
+:where(html, body, #app, #app *) { touch-action: manipulation; }
 canvas { position: absolute; touch-action: manipulation; }
 button { font: inherit; color: var(--ink); background: var(--control); border: 1px solid var(--line); border-radius: 4px; min-height: 44px; padding: 4px 10px; cursor: pointer; }
 button:disabled { opacity: .45; cursor: default; }

@@ -40,7 +40,7 @@ export interface Tower {
   ability: number; // seconds until the buff or clone can be cast again
   ammo: number;
   moveWait: number;
-  damage?: { amount: number; until: number }; // buffs received (until = tick)
+  damage?: { amount: number; until: number; by?: number }; // buffs received (until = tick; `by` is for the drawing only)
   speed?: { amount: number; until: number };
   ghost?: { born: number; until: number; scale: number }; // a clone, on a cell of its own
   firedAt?: number; // tick of the last attack and where it was aimed, for the drawing only
@@ -423,7 +423,7 @@ function cast(g: Game, t: Tower, s: Extract<Skill, { t: 'buff' | 'clone' }>) {
   if (s.t === 'buff') {
     t.ability = s.every;
     const buff = { amount: s.amount, until: g.ticks + ticksFor(s.lasts) };
-    if (s.stat === 'damage') best.damage = buff;
+    if (s.stat === 'damage') best.damage = { ...buff, by: t.uid };
     else best.speed = buff;
     return;
   }
