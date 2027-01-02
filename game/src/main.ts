@@ -7,7 +7,7 @@ import * as MP from './race.ts';
 import { TOWERS, UPGRADES, upgradePrice } from './towers.ts';
 import { drawAura, drawBuff, drawCreeps, drawHeart, drawMotes, drawOrbs, drawPips, drawPosed, drawRipple, drawShots, drawUpgrade, resetAnim, seeAttack, upgradeHop } from './anim.ts';
 import { ambience, play, setSound, soundOn, unlock } from './sound.ts';
-import { drawMap, SKY_CELLS } from './board.ts';
+import { drawWater, drawLand, landReady, waterFrame, SKY_CELLS } from './board.ts';
 import './style.css';
 import belowUrl from './map/below.webp';
 import iconL from './icons/el-light.png';
@@ -52,6 +52,16 @@ const dot = (color: string) => `<span class="dot" style="background:${color}"></
 const icon = (e: Element) => `<img class="el" src="${ICON[e]}" alt="${elementName(e)}">`;
 const icons = (id: string) => TOWERS[id].elements.map(icon).join('');
 const below = Object.assign(new Image(), { src: belowUrl });
+// The board is painted in three layers, so that a frame only pays for what moved: water (7 times a second),
+// the land over it (when the screen changes size), and on top of both the towers, creeps and effects.
+const layer = () => {
+  const el = document.createElement('canvas');
+  el.setAttribute('aria-hidden', 'true');
+  el.style.pointerEvents = 'none';
+  canvas.before(el);
+  return { el, ctx: el.getContext('2d')!, key: '' };
+};
+const waterLayer = layer(), landLayer = layer();
 const SPRITE_FILES = import.meta.glob<string>('./sprites/*.png', { eager: true, query: '?inline', import: 'default' });
 /** Drawn art has three forms for single and dual towers, two for triples, and a fifth for pure towers.
  *  Level 4 reuses form 3 (with the flag). */
@@ -654,7 +664,8 @@ function columns(room: number) {
 
 function draw() {
   // The board takes the whole screen below the chips; the controls float over its lower edge.
-  const ratio = window.devicePixelRatio || 1;
+  // pixel art gains nothing above 2x, and a 3x screen would cost 2.25 times the fill
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
   const aside = isWide();
   const top = game && !aside ? ui.top.querySelector('.strip')?.getBoundingClientRect().bottom ?? 0 : 0;
   const room = app.clientHeight - top - (aside ? 8 : 4);
@@ -681,18 +692,34 @@ function draw() {
   const list = MP.spectating() && !aside ? sheet?.getBoundingClientRect().top : undefined;
   const covered = list !== undefined ? 4 + boardH + app.getBoundingClientRect().top - list
     : game && box && box.left < edge + w && box.right > edge ? top + 4 + boardH - box.top : 0;
-  canvas.style.left = `${cols ? cols.mapX : (app.clientWidth - w) / 2}px`;
-  canvas.style.top = `${top + 4 - Math.max(0, hidden, covered)}px`;
+  const left = `${cols ? cols.mapX : (app.clientWidth - w) / 2}px`, high = `${top + 4 - Math.max(0, hidden, covered)}px`;
+  for (const el of [waterLayer.el, landLayer.el, canvas]) Object.assign(el.style, { left, top: high });
+  const size = `${canvas.width}x${canvas.height}:${w}`;
+  /** Repaints a still layer only when its key changes. */
+  const repaint = (on: typeof waterLayer, key: string, paint: (c: CanvasRenderingContext2D) => void) => {
+    if (on.key === key) return;
+    on.key = key;
+    Object.assign(on.el, { width: canvas.width, height: canvas.height });
+    Object.assign(on.el.style, { width: `${w}px`, height: `${fullH}px` });
+    on.ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    paint(on.ctx);
+  };
+  const frame = waterFrame(performance.now());
+  repaint(waterLayer, `${size}:${frame}`, (c) => {
+    c.fillStyle = '#17120e';
+    c.fillRect(0, 0, w, boardH);
+    drawWater(c, w, cell, frame);
+  });
+  // the land, banks and scenery are one painted layer with holes for the water
+  repaint(landLayer, `${size}:${landReady()}:${below.complete}`, (c) => {
+    drawLand(c, w, cell);
+    if (fullH <= boardH) return;
+    c.fillStyle = '#524632'; // painted scenery for screens taller than the map
+    c.fillRect(0, boardH, w, fullH - boardH);
+    if (below.complete) c.drawImage(below, 0, boardH, w, (w * below.naturalHeight) / below.naturalWidth);
+  });
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.fillStyle = '#17120e';
-  ctx.fillRect(0, 0, w, cell * (E.ROWS + SKY_CELLS));
-  // water moves underneath; the land, banks and scenery are one painted layer with holes for it
-  drawMap(ctx, w, cell, performance.now());
-  if (fullH > boardH) { // painted scenery for screens taller than the map
-    ctx.fillStyle = '#524632';
-    ctx.fillRect(0, boardH, w, fullH - boardH);
-    if (below.complete) ctx.drawImage(below, 0, boardH, w, (w * below.naturalHeight) / below.naturalWidth);
-  }
+  ctx.clearRect(0, 0, w, fullH);
   ctx.translate(0, SKY_CELLS * cell); // from here on, (0, 0) is the first map cell
   if (armed || drag || moving) {
     ctx.strokeStyle = '#fff3';

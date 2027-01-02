@@ -13,9 +13,14 @@ const load = (url: string) => {
 };
 const land = load(landUrl), water = load(waterUrl);
 
-export function drawMap(ctx: CanvasRenderingContext2D, width: number, cell: number, now: number) {
+export const waterFrame = (now: number) => (water.complete ? Math.floor(now / 140) % 16 : -1);
+export function drawWater(ctx: CanvasRenderingContext2D, width: number, cell: number, frame: number) {
   ctx.imageSmoothingEnabled = false;
-  const frame = Math.floor(now / 140) % 16;
-  if (water.complete) ctx.drawImage(water, (frame % 4) * 330, Math.floor(frame / 4) * 450, 330, 450, 0, SKY_CELLS * cell, width, ROWS * cell);
+  if (frame >= 0) ctx.drawImage(water, (frame % 4) * 330, Math.floor(frame / 4) * 450, 330, 450, 0, SKY_CELLS * cell, width, ROWS * cell);
+}
+
+export const landReady = () => land.complete;
+export function drawLand(ctx: CanvasRenderingContext2D, width: number, cell: number) {
+  ctx.imageSmoothingEnabled = false;
   if (land.complete) ctx.drawImage(land, 0, 0, width, (ROWS + SKY_CELLS) * cell);
 }
