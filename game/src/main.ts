@@ -204,7 +204,7 @@ function towerHtml(g: E.Game, t: E.Tower) {
   // "Cung Quang IV" under "Cung III" only needs to say "Quang IV"
   const base = /^(arrow|cannon)/.test(t.id) ? towerName(t.id).split(' ')[0] : '';
   const short = (id: string) => (base ? towerName(id).replace(base, '').trim() : towerName(id));
-  const nodes = options.map((o) => `<button data-act="choose:${o.id}" class="node${o.missing.length ? ' off' : ''}" aria-pressed="${o === pickd}">${badge(o.id)}<b>${short(o.id)}</b><span>${icons(o.id)}</span><small>${o.missing.length ? `<em>${T('thiếu', 'needs')} ${need(o)}</em>` : o.price}</small></button>`).join('');
+  const nodes = options.map((o) => `<button data-act="choose:${o.id}" class="node${o.missing.length ? ' off' : ''}" aria-pressed="${o === pickd}">${badge(o.id)}<b>${options.length === 1 ? towerName(o.id) : short(o.id)}</b><span>${icons(o.id)}</span><small>${o.missing.length ? `<em>${T('thiếu', 'needs')} ${need(o)}</em>` : o.price}</small></button>`).join('');
   const dps = (id: string) => Math.round(TOWERS[id].dps);
   const about = pickd
     ? `${T('Lên', 'To')} ${towerName(pickd.id)}: ${T('sát thương', 'damage')} <strong>${dps(t.id)} → ${dps(pickd.id)}</strong>${T('/giây', '/s')}. ${TOWERS[pickd.id].desc?.[lang] ?? ''}`
@@ -217,7 +217,7 @@ function towerHtml(g: E.Game, t: E.Tower) {
     `<button data-act="sell"${sellAsked ? ' class="danger"' : ''}>${T('Bán', 'Sell')} +${E.sellValue(g, t)}${sellAsked ? `?<small>${T('chạm lần nữa', 'tap again')}</small>` : ''}</button>`,
   ].join('');
   return `<div class="sheet"><header class="levels"><small>${T('Nguyên tố', 'Elements')}</small>${levelsHtml(g)}<button data-act="close" class="x" aria-label="${T('Đóng', 'Close')}">✕</button></header>
-    <div class="body">${nodes ? `<div class="tree${options.length === 4 ? ' four' : ''}">${nodes}</div><div class="link"></div>` : ''}
+    <div class="body">${nodes ? `<div class="tree${options.length === 4 ? ' four' : ''}${options.length <= 3 ? ' few' : ''}">${nodes}</div><div class="link"></div>` : ''}
     <div class="me">${badge(t.id)}<div><b>${towerName(t.id)}</b> ${icons(t.id)}<small>${about}</small></div></div>
     ${options.length ? `<p class="tip">${T('Mẹo: chạm đúp vào nhánh để nâng ngay', 'Tip: double-tap a branch to upgrade at once')}</p>` : ''}</div>
     <div class="acts">${acts}</div></div>`;
