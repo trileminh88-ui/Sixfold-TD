@@ -91,3 +91,14 @@ test('a reloaded page rebuilds the same board from its own commands', () => {
   }
   assert.equal(E.fingerprint(back), E.fingerprint(live));
 });
+
+test('a finished board is borne out by its log, and a padded result is not', () => {
+  const config = { difficulty: 'normal', seed: 11, randomElements: true, randomWaves: true, race: true } as const;
+  const g = E.createGame(config);
+  E.apply(g, { t: 'start' });
+  for (let i = 0; i < 4000; i++) E.step(g);
+  const claim = { ticks: g.ticks, lives: g.lives, gold: g.gold, cleared: E.clearedWaves(g) };
+  assert.equal(E.bearsOut(config, g.log, claim), true);
+  assert.equal(E.bearsOut(config, g.log, { ...claim, lives: claim.lives + 1 }), false);
+  assert.equal(E.bearsOut(config, g.log, { ...claim, gold: claim.gold + 100 }), false);
+});

@@ -161,6 +161,7 @@ button.wide { min-height: 52px; }
 .page.col .tabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--gold); }
 .page.col .scene { display: block; width: calc(100% + 28px); height: 74px; margin: -14px -14px 0; object-fit: cover; image-rendering: pixelated; border-bottom: 3px solid var(--line); }
 .page.help h2 { font-size: 15px; } .page.help p { margin: 0; line-height: 21px; }
+.board .doubt { color: var(--gold); }
 .seg { display: flex; gap: 4px; }
 .page.col .seg button { flex: 1; min-width: 0; padding: 4px 6px; font-size: 13px; line-height: 16px; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }

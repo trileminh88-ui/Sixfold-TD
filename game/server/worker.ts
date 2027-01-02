@@ -112,6 +112,13 @@ export class RaceRoom {
       await this.sendBoards(ws, room);
       return ws.send(JSON.stringify(R.view(room, now)));
     }
+    if (m.t === 'audit') {
+      // anyone in a finished room may replay its boards and compare
+      if (room.phase !== 'done' || !ws.deserializeAttachment()) return;
+      const boards = [];
+      for (const c of R.claims(room)) boards.push({ ...c, log: (await this.ctx.storage.get(`log:${c.id}`)) ?? [] });
+      return ws.send(JSON.stringify({ t: 'audit', seed: room.seed, settings: room.settings, boards }));
+    }
     if (m.t === 'join') {
       const p = R.join(room, m.name, m.token, crypto.randomUUID(), now);
       if (typeof p === 'string') return ws.send(JSON.stringify({ t: 'refused', why: p }));

@@ -172,6 +172,10 @@ export function resume(r: Room, id: number, log: Entry[], now: number) {
   };
 }
 
+/** What the other devices need to check each board once the race is over. */
+export const claims = (r: Room) => r.players.filter((p) => p.ticks !== undefined)
+  .map((p) => ({ id: p.id, ticks: p.ticks!, lives: p.lives, gold: p.gold, cleared: p.cleared }));
+
 /** What everyone may see: no tokens. */
 export const view = (r: Room, now: number) => ({
   t: 'room' as const, code: r.code, phase: r.phase, host: r.host, settings: r.settings, wave: r.wave, waveIn: Math.max(0, r.waveAt - now),

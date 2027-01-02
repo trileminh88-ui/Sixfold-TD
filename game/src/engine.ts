@@ -374,6 +374,13 @@ export function rejoin(g: Game, log: Game['log'], ticks: number, away: number, s
   }
 }
 
+/** Does a board's own command log, played to `ticks`, give the numbers its owner reported? */
+export function bearsOut(config: Partial<Config> & { seed: number }, log: Game['log'], claim: { ticks: number; lives: number; gold: number; cleared: number }) {
+  const g = createGame(config);
+  follow(g, log, 0, claim.ticks);
+  return g.lives === claim.lives && g.gold === claim.gold && clearedWaves(g) >= claim.cleared;
+}
+
 /** Short fingerprint of everything that matters, for comparing two devices. */
 export function fingerprint(g: Game): string {
   const text = JSON.stringify([g.ticks, g.wave, g.phase, g.gold, g.lives, g.rng, g.levels, g.towers.map((t) => [t.id, t.x, t.y]), g.creeps.map((c) => [c.uid, Math.round(c.hp), Math.round(c.dist * 1000)])]);

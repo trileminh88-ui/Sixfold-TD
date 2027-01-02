@@ -23,6 +23,7 @@ export const race = {
   copied: false,
   watcher: false, // in a room only to watch it
   watching: 0, // the seat whose board is on screen
+  doubt: [] as number[], // seats whose result this device could not reproduce
   room: null as View | null,
   you: 0,
   name: store('sixfold-name'),
@@ -41,6 +42,7 @@ let logSent = 0; // commands of our own board already sent
 /** What is known of the other boards, and the copy being played back. */
 const feeds = new Map<number, { log: E.Game['log']; ticks: number; next: number; bank: number; game: E.Game | null }>();
 let match: { seed: number; settings: Settings } | null = null;
+let audited = false; // the finished room's boards have been asked for
 let listedAt = 0; // when the lobby list was last asked for
 
 /** The room this tab is playing in, so that a reload goes back to it. */
@@ -61,7 +63,8 @@ export function quit() {
   game = null;
   feeds.clear();
   match = null;
-  Object.assign(race, { watcher: false, watching: 0, room: null, you: 0, error: '', busy: false, asked: 0, copied: false });
+  audited = false;
+  Object.assign(race, { doubt: [], watcher: false, watching: 0, room: null, you: 0, error: '', busy: false, asked: 0, copied: false });
   listedAt = 0;
 }
 
@@ -84,7 +87,8 @@ function connect(code: string) {
   };
 }
 
-const newBoard = (s: Settings, seed: number) => E.createGame({ difficulty: s.difficulty, leak: s.leak, length: s.length, seed, randomElements: true, randomWaves: s.order !== 'fixed', race: true, player: s.elements === 'same' ? undefined : race.you });
+const config = (s: Settings, seed: number, player: number) => ({ difficulty: s.difficulty, leak: s.leak, length: s.length, seed, randomElements: true, randomWaves: s.order !== 'fixed', race: true, player: s.elements === 'same' ? undefined : player });
+const newBoard = (s: Settings, seed: number) => E.createGame(config(s, seed, race.you));
 
 /** After a reload, go straight back to the room this tab was in. */
 export function recover() {
@@ -110,8 +114,13 @@ function receive(code: string, m: any) {
     sent = 0;
     logSent = 0;
     feeds.clear();
+    audited = false;
+    race.doubt = [];
     match = { seed: m.seed, settings: s };
     onBegin(game);
+  } else if (m.t === 'audit') {
+    race.doubt = (m.boards as ({ id: number; log: E.Game['log'] } & Parameters<typeof E.bearsOut>[2])[])
+      .filter((b) => b.id !== race.you && !E.bearsOut(config(m.settings, m.seed, b.id), b.log, b)).map((b) => b.id);
   } else if (m.t === 'resume') {
     if (game) return; // only the link dropped: this board never stopped
     const s = m.settings as Settings, log = m.log as E.Game['log'];
@@ -124,6 +133,7 @@ function receive(code: string, m: any) {
     onBegin(game);
   } else if (m.t === 'room') {
     race.room = m as View;
+    if (race.room.phase === 'done' && !audited) { audited = true; send({ t: 'audit' }); }
     if (race.watcher) {
       race.busy = false;
       race.error = '';
@@ -180,7 +190,7 @@ function feed(id: number) {
 export function board(seconds: number): E.Game | null {
   if (!spectating() || !match) return null;
   const f = feed(race.watching), s = match.settings;
-  f.game ??= E.createGame({ difficulty: s.difficulty, leak: s.leak, length: s.length, seed: match.seed, randomElements: true, randomWaves: s.order !== 'fixed', race: true, player: s.elements === 'same' ? undefined : race.watching });
+  f.game ??= E.createGame(config(s, match.seed, race.watching));
   const lag = f.ticks - f.game.ticks;
   f.bank = Math.min(f.bank + seconds / RULES.tick, 30);
   // in step with the owner; further behind than three seconds, hurry
@@ -227,6 +237,8 @@ export function tick(g: E.Game | null, now: number) {
   const due = now >= deadline ? room.wave : room.wave - 1;
   while (called(g) < due && g.phase !== 'won' && E.apply(g, { t: 'start' })) { /* catch up */ }
   const cleared = E.clearedWaves(g);
+  // the numbers go first: the last clear closes the room, and results are read from its last report
+  if (sent < cleared) { sendLog(g); report(g); reportedAt = now; }
   while (sent < cleared) send({ t: 'cleared', wave: ++sent });
   if (g.log.length > logSent || now - reportedAt > 1000) { sendLog(g); report(g); reportedAt = now; }
 }
@@ -275,7 +287,7 @@ export function resultHtml(t: T) {
   const ids = room.ranking ?? standing(room).map((p) => p.id);
   const rows = ids.map((id, i) => {
     const p = room.players.find((x) => x.id === id)!;
-    return `<li class="${id === race.you ? 'me-row' : ''}"><span>${i + 1}. ${esc(p.name)}</span><span>${p.out ? `${t('qua', 'cleared')} ${p.cleared} ${t('đợt', 'waves')}` : `♥ ${p.lives} · ${p.gold} ${t('vàng', 'gold')}`}</span></li>`;
+    return `<li class="${id === race.you ? 'me-row' : ''}"><span>${i + 1}. ${esc(p.name)}${race.doubt.includes(id) ? ` <small class="doubt">⚠ ${t('chưa khớp', 'not verified')}</small>` : ''}</span><span>${p.out ? `${t('qua', 'cleared')} ${p.cleared} ${t('đợt', 'waves')}` : `♥ ${p.lives} · ${p.gold} ${t('vàng', 'gold')}`}</span></li>`;
   }).join('');
   return `<h2>${room.phase === 'done' ? t('Kết quả', 'Results') : t('Đang chờ người khác', 'Waiting for the others')}</h2><ol class="board">${rows}</ol>`;
 }
