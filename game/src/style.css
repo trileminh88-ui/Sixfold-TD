@@ -41,6 +41,8 @@ em { font-style: normal; color: var(--low); }
 @media (max-width: 370px) { .chips > span { padding: 1px 5px; } .chips > span.own { padding: 1px; gap: 0 2px; } .own i { gap: 1px; } .strip button { padding: 2px 5px; } .strip .now { letter-spacing: -.1px; } }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; }
 .card p:last-child { margin: 0; }
+#top .sx-unzoom { display: block; margin: 4px 0 0 auto; background: var(--card); border: 2px solid var(--gold); font-weight: 700; }
+#app.wide #top > .sx-unzoom { left: calc(var(--map-x) + var(--map-w) - 106px); top: 56px; width: 100px; margin: 0; pointer-events: auto; }
 #top .toast { border: 2px solid var(--gold); pointer-events: none; }
 
 #dock { position: absolute; right: 6px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }

@@ -5,6 +5,7 @@ import { CYCLE, DIFFICULTY, ELEMENTS, ELEMENT_INFO, LENGTHS, RULES, TRAIT_INFO, 
 import * as E from './engine.ts';
 import * as MP from './race.ts';
 import { TOWERS, UPGRADES, upgradePrice } from './towers.ts';
+import { clampView, onBoard, pinched, resetView, view, type Point, type View } from './zoom.ts';
 import { drawAura, drawBuff, drawCreeps, drawHeart, drawMotes, drawOrbs, drawPips, drawPosed, drawRipple, drawShots, drawUpgrade, resetAnim, seeAttack, upgradeHop } from './anim.ts';
 import { ambience, play, setSound, soundOn, unlock } from './sound.ts';
 import { drawWater, drawLand, landReady, waterFrame, SKY_CELLS } from './board.ts';
@@ -154,8 +155,11 @@ function topHtml(g: E.Game) {
   const rest = `<div class="strip"><button data-act="info:now" class="now" style="border-color:${colorOf(w.armor)}"><span>${armorTag(w.armor)} ⓘ</span><span class="dmg">${damageLine(w.armor)}</span>${w.trait ? `<span class="trait">${TRAIT_INFO[w.trait][lang]}</span>` : ''}</button>
     ${next ? `<button data-act="info:next" class="next"><small>${T('Tiếp', 'Next')} ${g.wave + 1}</small>${armorTag(next.armor)}<span>${next.trait ? TRAIT_INFO[next.trait][lang] : ''}</span></button>` : ''}</div>
     ${info && (info === 'now' || next) ? infoHtml(g, g.wave + (info === 'next' ? 1 : 0)) : toast ? `<div class="card toast"><h3>${toast.title}</h3><p>${toast.text}</p></div>` : ''}`;
-  return isWide() ? `${chips}<div class="side-head">${own}${rest}${noteHtml()}</div>` : chips + rest + noteHtml();
+  return isWide() ? `${chips}<div class="side-head">${own}${rest}${noteHtml()}</div>${unzoomHtml()}` : chips + rest + noteHtml() + unzoomHtml();
 }
+
+/** Back to the whole board; shown only while zoomed in. */
+const unzoomHtml = () => (view.k > 1 ? `<button data-act="unzoom" class="sx-unzoom">${T('Thu nhỏ', 'Zoom out')}</button>` : '');
 
 /** Notices that appear by themselves for a few seconds; the game keeps running. */
 function notices(g: E.Game, now: number) {
@@ -287,8 +291,8 @@ function watchTopHtml(g: E.Game, wide: boolean) {
   const w = E.waveOf(g);
   const wave = `<b>${T('Đợt', 'Wave')} ${g.wave}/${E.totalWaves(g)}</b><small>${armorTag(w.armor)}</small>`;
   const whose = `<b>${T('Sân của', 'Board of')} ${MP.watchedName()}</b>`;
-  if (wide) return `<div class="side-head"><div class="card">${wave}</div><div class="card">${whose}<small>♥ ${g.lives} · ${g.gold} ${T('vàng', 'gold')}</small></div></div>`;
-  return `<div class="chips"><span>${wave}</span><span><b>♥ ${g.lives}</b></span><span>${whose}<small>${g.gold} ${T('vàng', 'gold')}</small></span></div>`;
+  if (wide) return `<div class="side-head"><div class="card">${wave}</div><div class="card">${whose}<small>♥ ${g.lives} · ${g.gold} ${T('vàng', 'gold')}</small></div></div>${unzoomHtml()}`;
+  return `<div class="chips"><span>${wave}</span><span><b>♥ ${g.lives}</b></span><span>${whose}<small>${g.gold} ${T('vàng', 'gold')}</small></span></div>${unzoomHtml()}`;
 }
 
 /** "?" outside a match: how a race works, and the tower guide. */
@@ -360,6 +364,7 @@ app.addEventListener('click', (ev) => {
   }
   const [act, arg] = el.dataset.act!.split(':');
   const g = game;
+  if (act === 'unzoom') return resetView();
   if (act !== 'menu') quitAsked = false;
   if (act !== 'sell') sellAsked = false;
   if (act === 'lang') {
@@ -459,6 +464,7 @@ function reset() {
   armed = null; paused = false; building = false; help = false; info = null; toast = null; quitAsked = false;
   told.clear();
   resetAnim();
+  resetView();
 }
 
 function arm(id: string) {
@@ -469,8 +475,9 @@ function arm(id: string) {
 function cellAt(ev: PointerEvent, lifted = true) {
   const r = canvas.getBoundingClientRect();
   const lift = lifted && ev.pointerType === 'touch' ? TOUCH_LIFT : 0;
-  const x = Math.floor(((ev.clientX - r.left) / r.width) * E.COLS);
-  const y = Math.floor((ev.clientY - lift - r.top) / (r.width / E.COLS) - SKY_CELLS); // the canvas runs on below the map
+  const p = onBoard({ x: ev.clientX - r.left, y: ev.clientY - lift - r.top });
+  const x = Math.floor((p.x / r.width) * E.COLS);
+  const y = Math.floor(p.y / (r.width / E.COLS) - SKY_CELLS); // the canvas runs on below the map
   return x >= 0 && y >= 0 && x < E.COLS && y < E.ROWS ? { x, y } : null;
 }
 
@@ -479,8 +486,9 @@ const canPlace = (x: number, y: number) => !!game && E.canBuildOn(x, y) && !E.to
 /** The tower closest to the press, within a finger's width: cells are small on a phone. */
 function towerNear(ev: PointerEvent) {
   const r = canvas.getBoundingClientRect(), cell = r.width / E.COLS;
-  const px = (ev.clientX - r.left) / cell, py = (ev.clientY - r.top) / cell - SKY_CELLS;
-  let best: E.Tower | undefined, bestAway = Math.max(0.75, 20 / cell);
+  const p = onBoard({ x: ev.clientX - r.left, y: ev.clientY - r.top });
+  const px = p.x / cell, py = p.y / cell - SKY_CELLS;
+  let best: E.Tower | undefined, bestAway = Math.max(0.75, 20 / (cell * view.k));
   for (const t of game?.towers ?? []) {
     if (t.ghost) continue;
     const away = Math.hypot(t.x + 0.5 - px, t.y + 0.3 - py); // the figure stands taller than its cell
@@ -501,7 +509,39 @@ ui.sheet.addEventListener('pointerdown', (ev) => {
   if (el?.dataset.tower && !el.disabled && !drag) startDrag(ev, el.dataset.tower, true);
 });
 
+// Fingers on the board. A tap acts when it lifts, so that a second finger (zoom) or a slide (look around)
+// can still call it off. A tower being placed keeps one finger for itself.
+const fingers = new Map<number, Point>();
+let press: { id: number; at: Point; from: View; panned: boolean } | null = null;
+let pinch: { ids: [number, number]; a: Point; b: Point; from: View } | null = null;
+const local = (ev: PointerEvent): Point => {
+  const r = canvas.getBoundingClientRect();
+  return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+};
+const look = (to: View) => Object.assign(view, clampView(canvas.clientWidth, canvas.clientHeight, to));
+
 canvas.addEventListener('pointerdown', (ev) => {
+  fingers.set(ev.pointerId, local(ev));
+  if (fingers.size === 2) {
+    const [[i, a], [j, b]] = [...fingers];
+    pinch = { ids: [i, j], a, b, from: { ...view } };
+    press = null;
+    drag = null;
+    return;
+  }
+  if (fingers.size > 2) return;
+  press = { id: ev.pointerId, at: local(ev), from: { ...view }, panned: false };
+  if (MP.spectating() || !game || drag || moving || !armed || (game.phase !== 'prep' && game.phase !== 'wave')) return;
+  // While placing, only a press right on a tower selects it; otherwise its neighbours could not be filled.
+  const at = cellAt(ev, false);
+  if (at && E.towerAt(game, at.x, at.y)) return;
+  press = null;
+  info = null;
+  help = false;
+  startDrag(ev, armed, false);
+});
+
+function tap(ev: PointerEvent) {
   if (MP.spectating() || !game || drag || (game.phase !== 'prep' && game.phase !== 'wave')) return;
   if (moving && selected !== null) {
     const to = cellAt(ev, false);
@@ -509,7 +549,6 @@ canvas.addEventListener('pointerdown', (ev) => {
   }
   info = null;
   help = false;
-  // While placing, only a press right on a tower selects it; otherwise its neighbours could not be filled.
   const at = cellAt(ev, false);
   const tower = armed ? at && E.towerAt(game, at.x, at.y) : towerNear(ev);
   if (tower) {
@@ -518,9 +557,34 @@ canvas.addEventListener('pointerdown', (ev) => {
     choice = null;
     sellAsked = false;
     selected = selected === tower.uid ? null : tower.uid;
-  } else if (armed) startDrag(ev, armed, false);
-  else deselect();
+  } else deselect();
+}
+
+window.addEventListener('pointermove', (ev) => {
+  if (!fingers.has(ev.pointerId)) return;
+  const at = local(ev);
+  fingers.set(ev.pointerId, at);
+  if (pinch) {
+    const a = fingers.get(pinch.ids[0]), b = fingers.get(pinch.ids[1]);
+    if (a && b) look(pinched(pinch.from, pinch.a, pinch.b, a, b));
+    return;
+  }
+  if (press?.id !== ev.pointerId) return;
+  const dx = at.x - press.at.x, dy = at.y - press.at.y;
+  if (Math.hypot(dx, dy) > (ev.pointerType === 'touch' ? 14 : 8)) press.panned = true;
+  if (press.panned && view.k > 1) look({ k: view.k, x: press.from.x + dx, y: press.from.y + dy });
 });
+
+const lift = (ev: PointerEvent, cancelled: boolean) => {
+  if (!fingers.delete(ev.pointerId)) return;
+  if (pinch?.ids.includes(ev.pointerId)) pinch = null;
+  if (press?.id !== ev.pointerId) return;
+  const p = press;
+  press = null;
+  if (!cancelled && !(p.panned && view.k > 1)) tap(ev);
+};
+window.addEventListener('pointerup', (ev) => lift(ev, false));
+window.addEventListener('pointercancel', (ev) => lift(ev, true));
 
 window.addEventListener('pointermove', (ev) => {
   if (!drag || ev.pointerId !== drag.pointer) return;
@@ -683,7 +747,7 @@ function draw() {
   // If a sheet would hide the chosen tower, the board slides up.
   const chosenTower = game?.towers.find((t) => t.uid === selected);
   const sheet = ui.sheet.firstElementChild;
-  const hidden = chosenTower && sheet && !moving && !aside && !MP.spectating() ? top + (chosenTower.y + 4 + SKY_CELLS) * cell - sheet.getBoundingClientRect().top : 0;
+  const hidden = chosenTower && sheet && !moving && !aside && !MP.spectating() && view.k === 1 ? top + (chosenTower.y + 4 + SKY_CELLS) * cell - sheet.getBoundingClientRect().top : 0;
   // With the build tray open (or on a short screen) it also slides up so the buttons never cover the bottom lane.
   const dock = !aside && (!sheet || sheet.classList.contains('tray')) ? ui.dock.firstElementChild : null;
   const edge = app.getBoundingClientRect().left + (app.clientWidth - w) / 2;
@@ -694,20 +758,24 @@ function draw() {
     : game && box && box.left < edge + w && box.right > edge ? top + 4 + boardH - box.top : 0;
   const left = `${cols ? cols.mapX : (app.clientWidth - w) / 2}px`, high = `${top + 4 - Math.max(0, hidden, covered)}px`;
   for (const el of [waterLayer.el, landLayer.el, canvas]) Object.assign(el.style, { left, top: high });
-  const size = `${canvas.width}x${canvas.height}:${w}`;
+  clampView(w, fullH);
+  const size = `${canvas.width}x${canvas.height}:${w}:${view.k}:${view.x}:${view.y}`;
+  const zoomed = (c: CanvasRenderingContext2D) => c.setTransform(ratio * view.k, 0, 0, ratio * view.k, ratio * view.x, ratio * view.y);
   /** Repaints a still layer only when its key changes. */
   const repaint = (on: typeof waterLayer, key: string, paint: (c: CanvasRenderingContext2D) => void) => {
     if (on.key === key) return;
     on.key = key;
-    Object.assign(on.el, { width: canvas.width, height: canvas.height });
+    if (on.el.width !== canvas.width || on.el.height !== canvas.height) Object.assign(on.el, { width: canvas.width, height: canvas.height });
     Object.assign(on.el.style, { width: `${w}px`, height: `${fullH}px` });
-    on.ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    on.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    on.ctx.clearRect(0, 0, canvas.width, canvas.height);
+    zoomed(on.ctx);
     paint(on.ctx);
   };
   const frame = waterFrame(performance.now());
   repaint(waterLayer, `${size}:${frame}`, (c) => {
     c.fillStyle = '#17120e';
-    c.fillRect(0, 0, w, boardH);
+    c.fillRect(0, 0, w, fullH);
     drawWater(c, w, cell, frame);
   });
   // the land, banks and scenery are one painted layer with holes for the water
@@ -718,8 +786,9 @@ function draw() {
     c.fillRect(0, boardH, w, fullH - boardH);
     if (below.complete) c.drawImage(below, 0, boardH, w, (w * below.naturalHeight) / below.naturalWidth);
   });
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.clearRect(0, 0, w, fullH);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  zoomed(ctx);
   ctx.translate(0, SKY_CELLS * cell); // from here on, (0, 0) is the first map cell
   if (armed || drag || moving) {
     ctx.strokeStyle = '#fff3';
@@ -873,10 +942,10 @@ function frame(now: number) {
   document.documentElement.lang = lang;
   if (game && game.phase !== 'prep' && game.phase !== 'wave') { drag = null; armed = null; help = false; info = null; deselect(); }
   if (game && (game.phase === 'prep' || game.phase === 'wave')) notices(game, now);
-  canvas.style.touchAction = armed || moving ? 'none' : 'manipulation';
+  canvas.style.touchAction = 'none'; // two fingers zoom the board, not the page
   const screen = screenHtml();
   const watched = MP.board(seconds);
-  if (watched !== onScreen) { resetAnim(); onScreen = watched; }
+  if (watched !== onScreen) { resetAnim(); resetView(); onScreen = watched; }
   if (watched) {
     // one's own board keeps running underneath; only the picture changes
     const own = game;
