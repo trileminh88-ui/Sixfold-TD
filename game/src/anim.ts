@@ -72,14 +72,19 @@ const PAL: Record<string, [string, string, string]> = {
   F: ['#9a1a10', '#f05a18', '#ffec80'], N: ['#14401c', '#5cbc3c', '#c8f070'], E: ['#3a1c0a', '#b8823c', '#fff0c0'], X: ['#3a3f4a', '#b9c0cc', '#ffffff'],
 };
 
-interface Shot { id: string; fromX: number; fromY: number; x: number; y: number; at: number; target?: number }
+interface Shot { id: string; fromX: number; fromY: number; x: number; y: number; at: number; target?: number; power: number; plain: boolean }
 const last = new Map<number, { tick: number; at: number; id: string; ux: number; uy: number }>(); // per tower: last attack seen
 let shots: Shot[] = [];
+// towers whose big burst belongs to one moment only: a quake, a full charge, a bounty paid
+const RARE = /^(giong|longquan|thachsung)/;
+const procs = new Map<number, number>();
 
-export function resetAnim() { last.clear(); shots = []; seen.clear(); dying = []; grown.clear(); buffs.clear(); }
+export function resetAnim() { last.clear(); shots = []; procs.clear(); seen.clear(); dying = []; grown.clear(); buffs.clear();
+  ripples.clear();
+  hearts.clear(); }
 
 /** Note a new attack. Positions are in cells. */
-export function seeAttack(uid: number, id: string, tick: number, x: number, y: number, aim: { x: number; y: number }, now: number, target?: number) {
+export function seeAttack(uid: number, id: string, tick: number, x: number, y: number, aim: { x: number; y: number }, now: number, target?: number, power = 0) {
   const seen = last.get(uid);
   if (seen && seen.tick === tick) return;
   // a fast tower would stutter if every attack restarted the pose
@@ -87,7 +92,9 @@ export function seeAttack(uid: number, id: string, tick: number, x: number, y: n
   const far = Math.hypot(aim.x - x - 0.5, aim.y - y - 0.5) || 1;
   last.set(uid, { tick, at: restart ? now : seen.at, id, ux: (aim.x - x - 0.5) / far, uy: (aim.y - y - 0.5) / far });
   if (restart) { const el = TOWERS[id].attack; play(el !== 'C' ? el : id.startsWith('cannon') ? 'cannon' : 'arrow'); }
-  if (restart && shots.length < 120) shots.push({ id, fromX: x + 0.5, fromY: y - 0.1, x: aim.x, y: aim.y, at: now, target });
+  const rare = RARE.test(id), proc = rare && power > (procs.get(uid) ?? 0);
+  if (rare) procs.set(uid, power);
+  if ((restart || proc) && shots.length < 120) shots.push({ id, fromX: x + 0.5, fromY: y - 0.1, x: aim.x, y: aim.y, at: now, target, power, plain: rare && !proc });
 }
 
 // sprites drawn looking to one side turn to face their target; the rest look straight ahead
@@ -264,16 +271,37 @@ export function drawShots(ctx: CanvasRenderingContext2D, cell: number, size: num
       (s.id === 'D1' ? owlHit : cannonHit)(ctx, s.x * cell, s.y * cell, i, p);
       return true;
     }
-    const img = strip(key);
+    const img = s.plain ? undefined : strip(key);
     if (img) {
-      if (i >= img.naturalWidth / SIZE) return false;
+      // the bat swarm has three moods in one strip: pick the one that fits the creep's health
+      const mood = s.id.startsWith('doi') ? [[0, 4], [4, 3], [7, 4]][s.power < 0.4 ? 0 : s.power < 0.7 ? 1 : 2] : [0, img.naturalWidth / SIZE];
+      // the coconut rolls further, and swells more, the further off its target is
+      const roll = s.id.startsWith('sodua') ? (s.power < 0.6 ? [0, 6] : s.power < 1.1 ? [0, 1, 2, 6] : null) : null;
+      if (i >= (roll ? roll.length : mood[1])) return false;
+      const frame = roll ? roll[i] : mood[0] + i;
       ctx.imageSmoothingEnabled = false;
       // approved effects arrive from the right; turn them round when the tower stands on the left
       const flip = s.fromX < s.x && !/^(thachsung|sodua)|^[LDWFNE]5$/.test(s.id);
       ctx.save();
       ctx.translate(s.x * cell, s.y * cell);
       if (flip) ctx.scale(-1, 1);
-      ctx.drawImage(img, i * SIZE, 0, SIZE, SIZE, -48 * p, -68 * p, SIZE * p, SIZE * p);
+      const tier = Math.min(2, Number(s.id.slice(-1)) - 1);
+      if (s.id.startsWith('coctia')) poison(ctx, p, Math.min(2, s.power), tier, age);
+      if (s.id.startsWith('kylan')) { // every blow on the same creep makes the stone glow bigger
+        const n = Math.min(4, s.power);
+        glow(ctx, p, n, tier);
+        const big = 1 + n * 0.2;
+        ctx.translate(0, -10 * p);
+        ctx.scale(big, big);
+        ctx.translate(0, 10 * p);
+      }
+      // approved as drawn but hard to make out on a phone
+      if (/^(L1|N1|thienloi|langlieu|kylan)/.test(s.id)) {
+        ctx.translate(0, -8 * p);
+        ctx.scale(1.4, 1.4);
+        ctx.translate(0, 8 * p);
+      }
+      ctx.drawImage(img, frame * SIZE, 0, SIZE, SIZE, -48 * p, -68 * p, SIZE * p, SIZE * p);
       ctx.restore();
       return true;
     }
@@ -464,6 +492,158 @@ export function drawBuff(ctx: CanvasRenderingContext2D, uid: number, until: numb
     ctx.fillStyle = i % 2 ? light : gold;
     ctx.fillRect(sx - 2.5 * p, sy - 0.8 * p, 5 * p, 1.6 * p);
     ctx.fillRect(sx - 0.8 * p, sy - 2.5 * p, 1.6 * p, 5 * p);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// Bach Xa: water rings spread on the friend, then drops swirl up with two speed arrows
+const ripples = new Map<number, { until: number; at: number }>();
+const SPREAD = 450, SWIRL = 850; // ms
+
+export function drawRipple(ctx: CanvasRenderingContext2D, uid: number, until: number, level: number,
+  to: { x: number; y: number }, cell: number, size: number, now: number) {
+  let seen = ripples.get(uid);
+  if (seen?.until !== until) ripples.set(uid, (seen = { until, at: now }));
+  const age = now - seen.at;
+  if (age >= SPREAD + SWIRL) return;
+  const p = (cell * size) / 40, edge = '#123a78', blue = '#2e82d0', pale = '#74c4f4', light = '#eefaff';
+  const cx = (to.x + 0.5) * cell, foot = (to.y + 0.9) * cell;
+  ctx.lineWidth = Math.max(1.5, 2 * p);
+  for (let j = 0; j < 3; j++) {
+    const u = age / SPREAD - j * 0.25;
+    if (u <= 0 || u >= 1) continue;
+    ctx.globalAlpha = 1 - u * u;
+    ctx.strokeStyle = j === 1 ? pale : blue;
+    ctx.beginPath();
+    ctx.ellipse(cx, foot, (5 + u * 18) * p, (5 + u * 18) * p * 0.45, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  const v = (age - SPREAD * 0.5) / SWIRL;
+  if (v > 0) {
+    ctx.globalAlpha = v > 0.75 ? Math.max(0, (1 - v) * 4) : 1;
+    const drops = 4 + level;
+    for (let i = 0; i < drops; i++) {
+      const u = (v * 1.2 + i / drops) % 1, turn = u * 9 + i * 2;
+      const x = cx + Math.cos(turn) * (16 - u * 5) * p, y = foot - u * 30 * p + Math.sin(turn) * 3 * p;
+      const r = (1.8 + level * 0.3) * p;
+      ctx.fillStyle = i % 2 ? pale : blue;
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = Math.max(1, p * 0.7);
+      ctx.beginPath();
+      ctx.moveTo(x, y - r * 2.2);
+      ctx.arc(x, y, r, -0.2, Math.PI + 0.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    for (const side of [-1, 1]) {
+      const x = cx + side * 15 * p, y = foot - (16 + v * 14 + (side > 0 ? 3 : 0)) * p;
+      ctx.fillStyle = light;
+      ctx.strokeStyle = blue;
+      ctx.lineWidth = Math.max(1, p);
+      ctx.beginPath();
+      for (const [dx, dy] of [[-4, 3], [0, -3], [4, 3], [0, 0.5]]) ctx.lineTo(x + dx * p, y + dy * p);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+// Vang Anh: a heart rises from the bird only when its kills earn a life
+const hearts = new Map<number, { earned: number; at: number }>();
+const RISE = 1100; // ms
+const HEART = ['.11.11.', '1231221', '1322221', '1222221', '.12221.', '..121..', '...1...'];
+const PINK = ['', '#8a2450', '#ff9cc0', '#ffe4ee'];
+
+export function drawHeart(ctx: CanvasRenderingContext2D, uid: number, earned: number,
+  from: { x: number; y: number }, cell: number, size: number, now: number) {
+  let seen = hearts.get(uid);
+  if (!seen) hearts.set(uid, (seen = { earned, at: -RISE }));
+  if (earned > seen.earned) seen.at = now;
+  seen.earned = earned;
+  const u = (now - seen.at) / RISE;
+  if (u >= 1) return;
+  const q = (cell * size) / 40 * (u < 0.15 ? 1 + u * 4 : 1.6);
+  const x = (from.x + 0.5) * cell - 3.5 * q, y = from.y * cell - u * cell * 0.7;
+  ctx.globalAlpha = u > 0.7 ? (1 - u) / 0.3 : 1;
+  HEART.forEach((row, j) => [...row].forEach((c, i) => {
+    if (c === '.') return;
+    ctx.fillStyle = PINK[+c];
+    ctx.fillRect(x + i * q, y + j * q, q + 0.5, q + 0.5);
+  }));
+  ctx.globalAlpha = 1;
+}
+
+function oval(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number) {
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+}
+
+// Coc Tia: the poison cloud widens while the toad keeps licking the same creep
+function poison(ctx: CanvasRenderingContext2D, p: number, n: number, tier: number, age: number) {
+  const r = ([8, 13, 19][n] + tier * 2) * p, turn = age / 400;
+  ctx.fillStyle = 'rgba(70,190,120,0.4)';
+  for (let i = 0; i < 9; i++) {
+    const a = (i * Math.PI * 2) / 9 + turn, size = r * 0.34 + Math.sin(turn * 6 + i) * p;
+    oval(ctx, Math.cos(a) * r * 0.72, 3 * p + Math.sin(a) * r * 0.36, size, size);
+    ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(150,80,190,0.28)';
+  oval(ctx, 0, 3 * p, r * 0.8, r * 0.42);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(92,220,150,0.7)';
+  ctx.lineWidth = Math.max(1, p);
+  oval(ctx, 0, 4 * p, r + p, (r + p) * 0.45);
+  ctx.stroke();
+}
+
+function glow(ctx: CanvasRenderingContext2D, p: number, n: number, tier: number) {
+  if (!n) return;
+  const r = (8 + n * 4 + tier * 2) * p;
+  const shine = ctx.createRadialGradient(0, -10 * p, 0, 0, -10 * p, r);
+  shine.addColorStop(0, 'rgba(255,240,150,0.75)');
+  shine.addColorStop(1, 'rgba(255,190,40,0)');
+  ctx.fillStyle = shine;
+  oval(ctx, 0, -10 * p, r, r);
+  ctx.fill();
+}
+
+/** How far a charge or a clip has got: dots for the dragon's charge, leaves for the axe's clip. */
+export function drawPips(ctx: CanvasRenderingContext2D, lit: number, of: number, t: { x: number; y: number }, cell: number, leaf: boolean) {
+  const step = (cell * (leaf ? 1.9 : 2.2)) / of, r = step * 0.48, y = (t.y - 0.95) * cell;
+  const from = (t.x + 0.5) * cell - (step * (of - 1)) / 2;
+  ctx.fillStyle = 'rgba(12,20,14,0.75)';
+  ctx.fillRect(from - step / 2 - 2, y - r - 1.5, step * of + 4, r * 2 + 3);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#0c1c10';
+  for (let i = 0; i < of; i++) {
+    const x = from + i * step;
+    ctx.fillStyle = i < lit ? (leaf ? '#8ee05a' : '#c8fff0') : '#2a3a2c';
+    ctx.beginPath();
+    for (const [dx, dy] of leaf ? [[-1, 0], [0, -0.8], [1, 0], [0, 0.8]] : [[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]]) ctx.lineTo(x + dx * r, y + dy * r);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+/** Two balls of lightning going round the tower, as far out as they hit. */
+export function drawOrbs(ctx: CanvasRenderingContext2D, t: { x: number; y: number }, radius: number, time: number, cell: number, now: number) {
+  const turn = (now / 1000 / time) * Math.PI * 2;
+  const p = cell / 14;
+  for (let k = 0; k < 2; k++) {
+    for (let tail = 5; tail >= 0; tail--) {
+      const a = turn + k * Math.PI - tail * 0.09;
+      const x = (t.x + 0.5 + Math.cos(a) * radius) * cell, y = (t.y + 0.5 + Math.sin(a) * radius) * cell;
+      ctx.globalAlpha = 1 - tail * 0.16;
+      ctx.fillStyle = tail ? '#5ab4f0' : '#e8fbff';
+      ctx.beginPath();
+      ctx.arc(x, y, (tail ? 2.6 - tail * 0.35 : 3.4) * p, 0, Math.PI * 2);
+      ctx.fill();
+      if (!tail) { ctx.strokeStyle = '#2e82d0'; ctx.lineWidth = Math.max(1, p); ctx.stroke(); }
+    }
   }
   ctx.globalAlpha = 1;
 }
