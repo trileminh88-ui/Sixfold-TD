@@ -1,4 +1,4 @@
-# Sixfold TD
+# Lục Linh · Six Spirits (Sixfold TD)
 
 Game thủ thành trên web với 6 nguyên tố, dựa trên cơ chế của custom map Element TD (Warcraft 3), chỉnh chỉ số cho cân bằng hơn.
 

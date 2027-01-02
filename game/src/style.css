@@ -1,4 +1,4 @@
-/* Village wood theme and HUD C, following the Sixfold TD design system. */
+/* Village wood theme and HUD C, following the Lục Linh design system. */
 :root { color-scheme: dark; --bg: #17120e; --card: #221b14; --control: #2f251b; --on: #54422c; --line: #6b5335; --ink: #f3e8d2; --dim: #c9b48d; --gold: #ffd35a; --go: #2f7a4c; --boss: #8a3a26; --danger: #a8382a; --low: #ff8a70; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/19px system-ui, sans-serif; overflow: hidden; }
@@ -166,7 +166,8 @@ button.wide { min-height: 52px; }
 .page input { display: block; width: 100%; min-width: 0; height: 44px; margin-top: 3px; padding: 0 14px; font: inherit; font-size: 16px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 4px; }
 .page .sx-row input { margin: 0; width: auto; }
 .hero { display: flex; flex-direction: column; align-items: center; gap: 8px; padding-bottom: 8px; }
-.hero h1 { font-size: 32px; line-height: 40px; }
+.hero h1 { font-size: 32px; line-height: 40px; color: var(--gold); text-shadow: 0 2px 0 #462414; }
+.logo { image-rendering: pixelated; }
 .tabs, .sx-tabs { display: flex; border-bottom: 2px solid var(--on); }
 .page.col .tabs button, .page.col .sx-tabs button { flex: 1; background: none; border: 0; border-bottom: 4px solid transparent; border-radius: 0; box-shadow: none; color: var(--dim); font-weight: 700; }
 .page.col .tabs button[aria-pressed="true"], .page.col .sx-tabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--gold); }

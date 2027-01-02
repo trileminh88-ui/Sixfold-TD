@@ -1,5 +1,6 @@
 // Multiplayer client: talks to the room server, draws the lobby, and keeps this player's board on the room's clock.
 // The screens here are a working first pass; the design-system styling comes after.
+import logoUrl from './icons/logo.png';
 import * as E from './engine.ts';
 import { RULES } from './data.ts';
 import { banList, familyOf, isBig, type BanMode } from './bans.ts';
@@ -359,7 +360,7 @@ const other = (btn: Btn, lang: string) => btn(`lang:${lang === 'vi' ? 'en' : 'vi
 const guideBtn = (t: T, btn: Btn) => btn('guide:open', t('Cẩm nang', 'Guidebook'), { cls: 'wide' });
 const help = (t: T, btn: Btn) => btn('mphelp', '?', { cls: 'sx-icon' });
 const errorLine = (t: T) => (race.error ? `<p class="err" role="alert">${t(...ERRORS[race.error])}</p>` : '');
-const LOGO = `<svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true">${[[48, 12, 'light'], [79, 30, 'dark'], [79, 66, 'water'], [48, 84, 'fire'], [17, 66, 'nature'], [17, 30, 'earth']].map(([x, y, e]) => `<circle cx="${x}" cy="${y}" r="11" style="fill:var(--el-${e})"/>`).join('')}</svg>`;
+const LOGO = `<img class="logo" src="${logoUrl}" width="128" height="128" alt="">`;
 const DOTS = ['water', 'fire', 'nature', 'light', 'dark', 'earth', 'water', 'fire'];
 const PAGE = 5;
 
@@ -367,7 +368,7 @@ const elementsName = (t: T, e: Settings['elements']) => (e === 'same' ? t('bốc
 
 function entryHtml(t: T, btn: Btn, bits: Bits) {
   return `<div class="page col"><div class="sx-row end">${help(t, btn)}${other(btn, bits.lang)}</div>
-    <div class="hero">${LOGO}<h1>Sixfold TD</h1><p class="dim">${t('Đua thủ thành, tối đa 8 người', 'Tower defense race, up to 8 players')}</p></div>
+    <div class="hero">${LOGO}<h1>${t('Lục Linh', 'Six Spirits')}</h1><p class="dim">${t('Đua thủ thành, tối đa 8 người', 'Tower defense race, up to 8 players')}</p></div>
     <label>${t('Tên khi chơi', 'Player name')}<input data-field="name" maxlength="16" autocomplete="nickname" placeholder="${t('Ví dụ: Minh', 'Example: Minh')}"></label>
     ${race.code.length === 5 ? `<p class="dim">${t('Bạn được mời vào phòng', 'You are invited to room')} <b>${esc(race.code)}</b></p>` : ''}
     ${btn('mp:sign', t('Chơi ngay (khách)', 'Play now (guest)'), { cls: 'go wide' })}${errorLine(t)}

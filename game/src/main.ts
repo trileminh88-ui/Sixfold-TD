@@ -362,7 +362,7 @@ function screenHtml() {
     });
   }
   if (!g) {
-    return `<div class="page"><h1>Sixfold TD</h1><div class="row">${langButtons()}</div><div class="row">${soundButtons()}</div>
+    return `<div class="page"><h1>${T('Lục Linh', 'Six Spirits')}</h1><div class="row">${langButtons()}</div><div class="row">${soundButtons()}</div>
       ${group(T('Độ dài', 'Length'), (Object.keys(LENGTHS) as Length[]).map((l) => btn(`len:${l}`, LENGTHS[l][lang], { on: l === setup.length })).join(''))}
       ${group(T('Độ khó', 'Difficulty'), (Object.keys(DIFFICULTY) as Difficulty[]).map((d) => btn(`diff:${d}`, DIFFICULTY[d][lang], { on: d === setup.difficulty })).join(''))}
       ${group(T('Quái đi hết đường thì mất 1 mạng và…', 'A creep that gets through costs 1 life and…'), btn('leak:remove', T('biến mất', 'is gone'), { on: setup.leak === 'remove' }) + btn('leak:loop', T('đi lại từ đầu', 'walks again'), { on: setup.leak === 'loop' }))}
