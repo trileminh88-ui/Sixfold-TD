@@ -1,5 +1,6 @@
 // One Durable Object per room. The static game is served by Workers assets; only /api/* reaches this code.
 import * as R from './room.ts';
+import { saveMatch } from './matches.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare const WebSocketPair: any;
@@ -71,6 +72,18 @@ export class RaceRoom {
     await lobby.fetch(`https://lobby/${line ? 'put' : 'drop'}`, { method: 'POST', body: text });
   }
 
+  /** Writes the match to the log once. A failure never stops the game; the next call tries again. */
+  async record(room: R.Room, now: number) {
+    if (room.recorded || !this.env.MATCHES) return;
+    try {
+      const logs = new Map<number, R.Entry[]>();
+      for (const p of room.players) logs.set(p.id, (await this.ctx.storage.get(`log:${p.id}`)) ?? []);
+      await saveMatch(this.env.MATCHES, R.matchRecord(room, logs, now));
+      room.recorded = true;
+      await this.ctx.storage.put('room', room);
+    } catch (e) { console.error('match not recorded', e); }
+  }
+
   load = async (): Promise<R.Room | undefined> => this.ctx.storage.get('room');
 
   async fetch(req: Request): Promise<Response> {
@@ -95,6 +108,7 @@ export class RaceRoom {
     const text = JSON.stringify(R.view(room, now));
     for (const ws of this.ctx.getWebSockets()) if (ws.deserializeAttachment()) ws.send(text);
     await this.publish(room, now);
+    if (room.phase === 'done') await this.record(room, now);
     // wake again to drop absent players, or to delete an abandoned room
     await this.ctx.storage.setAlarm(now + (this.ctx.getWebSockets().length ? R.REJOIN_MS : 10 * 60_000));
   }
@@ -191,6 +205,8 @@ export class RaceRoom {
     const room = await this.load();
     if (!room) return;
     if (!this.ctx.getWebSockets().length) {
+      // everyone has gone: a match left half way is kept too
+      if (room.phase !== 'lobby') await this.record(room, Date.now());
       await this.publish({ ...room, players: [] }, Date.now());
       return this.ctx.storage.deleteAll();
     }

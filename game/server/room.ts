@@ -1,3 +1,5 @@
+import { BALANCE_VERSION } from '../src/data.ts';
+
 // Rules of one race room, with no network in it: the Durable Object feeds it messages and a clock.
 export const MAX_PLAYERS = 8;
 export const REJOIN_MS = 120_000;
@@ -27,6 +29,8 @@ export interface Player {
   wave: number; cleared: number; lives: number; gold: number;
   towers: [string, number, number][];
   out: boolean; outAt: number;
+  /** Knocked out for staying away, not by the creeps. */
+  left?: boolean;
   /** Board clock at the last report, and when it came: what a reloaded page rebuilds from. */
   ticks?: number; seenAt?: number;
 }
@@ -40,6 +44,8 @@ export interface Room {
   wave: number; waveAt: number;
   /** When each wave was or will be started, first wave first. */
   starts?: number[];
+  /** Balance version the match started on, and whether it has been written to the match log. */
+  version?: string; recorded?: boolean;
 }
 
 export const newRoom = (code: string): Room => ({
@@ -82,7 +88,7 @@ export function sweep(r: Room, now: number) {
   const gone = r.players.filter((p) => p.offlineAt !== null && now - p.offlineAt >= REJOIN_MS);
   if (!gone.length) return;
   if (r.phase === 'lobby') r.players = r.players.filter((p) => !gone.includes(p));
-  else if (r.phase === 'race') for (const p of gone) if (!p.out) { p.out = true; p.outAt = now; }
+  else if (r.phase === 'race') for (const p of gone) if (!p.out) { p.out = true; p.outAt = now; p.left = true; }
   passHost(r);
   finish(r);
 }
@@ -127,6 +133,7 @@ export function start(r: Room, id: number, seed: number, now: number): boolean {
   r.players = here;
   r.phase = 'race';
   r.seed = seed;
+  r.version = BALANCE_VERSION;
   r.wave = 1;
   r.waveAt = now + FIRST_WAVE_MS;
   r.starts = [r.waveAt];
@@ -205,6 +212,24 @@ export function listing(r: Room) {
   };
 }
 export type Listing = NonNullable<ReturnType<typeof listing>>;
+
+/** One finished or abandoned match, as kept for balancing: enough to play every board again. No names, no seat tokens. */
+export function matchRecord(r: Room, logs: Map<number, Entry[]>, now: number) {
+  const order = ranking(r);
+  return {
+    match: {
+      id: `${r.code}-${r.starts?.[0] ?? now}`, at: now, version: r.version ?? BALANCE_VERSION,
+      status: r.phase === 'done' ? 'done' : 'abandoned', seed: r.seed, settings: JSON.stringify(r.settings),
+      wave: r.wave, players: r.players.length, starts: JSON.stringify((r.starts ?? []).map((s) => s - r.starts![0])),
+    },
+    players: r.players.map((p) => ({
+      seat: p.id, rank: order.indexOf(p.id) + 1, cleared: p.cleared, lives: p.lives, gold: p.gold, ticks: p.ticks ?? 0,
+      out: Number(p.out), left: Number(!!p.left || p.offlineAt !== null && !p.out && r.phase !== 'done'),
+      towers: JSON.stringify(p.towers), log: JSON.stringify(logs.get(p.id) ?? []),
+    })),
+  };
+}
+export type MatchRecord = ReturnType<typeof matchRecord>;
 
 export interface Entry { tick: number; cmd: Record<string, string | number> }
 export const LOG_LIMIT = 6000;

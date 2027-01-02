@@ -65,6 +65,9 @@ export const DIFFICULTY: Record<Difficulty, { vi: string; en: string; hp: number
 /** What happens to a creep that reaches the end: it is gone, or it walks the path again. */
 export type LeakRule = 'remove' | 'loop';
 
+/** Stamped on every recorded match. Raise it with any change to numbers or rules, and note the commit in docs/balance-log.md. */
+export const BALANCE_VERSION = '1.0';
+
 export const RULES = {
   tick: 1 / 30, // the simulation only ever advances by this much, so that every device gets the same result
   creepsPerWave: 30,
