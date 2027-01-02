@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../src/engine.ts';
 import * as R from '../server/room.ts';
+import { BALANCE_VERSION } from '../src/data.ts';
 import { report, type Row } from './matches.ts';
 
 test('a recorded match holds no names or tokens and replays into a balance report', () => {
@@ -22,7 +23,7 @@ test('a recorded match holds no names or tokens and replays into a balance repor
   R.sweep(room, 2000);
   room.phase = 'done';
   const rec = R.matchRecord(room, logs, 5000);
-  assert.equal(rec.match.version, '1.0');
+  assert.equal(rec.match.version, BALANCE_VERSION);
   assert.doesNotMatch(JSON.stringify(rec), /Tri|Khoa|token/);
   const rows = rec.players.map((p) => ({ ...rec.match, match_id: rec.match.id, ...p })) as unknown as Row[];
   const out = report(rows);

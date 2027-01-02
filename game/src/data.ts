@@ -66,7 +66,7 @@ export const DIFFICULTY: Record<Difficulty, { vi: string; en: string; hp: number
 export type LeakRule = 'remove' | 'loop';
 
 /** Stamped on every recorded match. Raise it with any change to numbers or rules, and note the commit in docs/balance-log.md. */
-export const BALANCE_VERSION = '1.0';
+export const BALANCE_VERSION = '1.1';
 
 export const RULES = {
   tick: 1 / 30, // the simulation only ever advances by this much, so that every device gets the same result
@@ -76,6 +76,8 @@ export const RULES = {
   startGold: 100,
   lives: 20,
   pickEvery: 5,
+  /** Races pause this long after every fifth wave; the guardian comes out as the pause starts. */
+  breakMs: 30_000,
   maxElementLevel: 3,
   // Random elements (the original's All Random): earliest wave at which element level 1, 2, 3 can be rolled.
   randomLevelWave: [1, 7, 14],

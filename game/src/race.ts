@@ -311,6 +311,8 @@ export function tick(g: E.Game | null, now: number) {
   }
   const due = now >= deadline ? room.wave : room.wave - 1;
   while (called(g) < due && g.phase !== 'won' && E.apply(g, { t: 'start' })) { /* catch up */ }
+  // the next wave is scheduled but not due: if it follows a break, its guardian comes out now
+  if (due < room.wave && called(g) === due) E.apply(g, { t: 'break' });
   const cleared = E.clearedWaves(g);
   // the numbers go first: the last clear closes the room, and results are read from its last report
   if (sent < cleared) { sendLog(g); report(g); reportedAt = now; }

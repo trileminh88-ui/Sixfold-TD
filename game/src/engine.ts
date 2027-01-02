@@ -78,7 +78,8 @@ export type Command =
   | { t: 'reload'; uid: number }
   | { t: 'pick'; choice: Element | 'interest' }
   | { t: 'call'; element: Element }
-  | { t: 'start' };
+  | { t: 'start' }
+  | { t: 'break' }; // races: the pause before a roll wave has begun
 
 export interface Game {
   config: Config;
@@ -106,6 +107,7 @@ export interface Game {
   nextId: number;
   lastSummon: Element | 'interest' | null;
   randomInterest: boolean; // random mode grants interest at most once
+  rolled: number; // races: the last wave whose element roll has happened
   waiting: Element[]; // elementals picked but not yet called
   dealt: Record<string, number>; // damage done per tower line, for balancing and the end screen
   kills: number;
@@ -125,7 +127,7 @@ export function createGame(config: Partial<Config> & { seed: number }): Game {
     config: c, phase: 'prep', ticks: 0, log: [], wave: 1, gold: RULES.startGold, goldPart: 0, lives: RULES.lives,
     levels: Object.fromEntries(ELEMENTS.map((e) => [e, 0])) as Record<Element, number>,
     invest: 0, towers: [], creeps: [], zones: [], fx: [], toSpawn: 0, spawnTimer: 0, spawning: 0, queued: [], open: [], lastInterest: 0,
-    waves: LENGTHS[c.length].waves.map((w) => ({ ...w })), rng: c.seed | 0, nextId: 1, lastSummon: null, randomInterest: false, waiting: [], dealt: {}, kills: 0,
+    waves: LENGTHS[c.length].waves.map((w) => ({ ...w })), rng: c.seed | 0, nextId: 1, lastSummon: null, randomInterest: false, rolled: 0, waiting: [], dealt: {}, kills: 0,
   };
   if (c.randomWaves) {
     const first = RULES.fixedFirstWaves, last = g.waves.length - RULES.fixedLastWaves - 1;
@@ -294,13 +296,28 @@ function start(g: Game): boolean {
   else spawn(g, g.wave);
   g.open.push(g.wave);
   for (const t of g.towers) { t.oldSpend += t.newSpend; t.newSpend = 0; }
-  // races have no pause to pick in: the roll comes with the wave after every fifth one
-  if (g.config.race && g.wave > 1 && (g.wave - 1) % RULES.pickEvery === 0) {
-    g.phase = 'pick';
-    summon(g, raceRoll(g));
-    g.phase = 'wave';
-  }
+  roll(g, g.wave); // normally done already, when the break began
   return true;
+}
+
+/** Races have no pause to pick in: the roll for every fifth wave's element is made by the machine. */
+function roll(g: Game, wave: number): boolean {
+  if (!g.config.race || wave <= 1 || (wave - 1) % RULES.pickEvery !== 0 || g.rolled === wave || wave > totalWaves(g)) return false;
+  const { phase, wave: now } = g;
+  // the guardian is as strong as the wave it comes before
+  g.wave = wave;
+  g.phase = 'pick';
+  summon(g, raceRoll(g));
+  g.wave = now;
+  g.phase = phase;
+  g.rolled = wave;
+  return true;
+}
+
+/** As in the original map, the guardian comes out when the break starts, ahead of the next wave. */
+function rest(g: Game): boolean {
+  if (g.phase !== 'prep' && g.phase !== 'wave') return false;
+  return roll(g, (g.phase === 'wave' ? g.wave : g.wave - 1) + 1);
 }
 
 function spawn(g: Game, wave: number) {
@@ -336,6 +353,7 @@ export function apply(g: Game, cmd: Command): boolean {
     : cmd.t === 'reload' ? reload(g, cmd.uid)
     : cmd.t === 'pick' ? take(g, cmd.choice)
     : cmd.t === 'call' ? call(g, cmd.element)
+    : cmd.t === 'break' ? rest(g)
     : start(g);
   if (done) g.log.push({ tick: g.ticks, cmd });
   return done;
@@ -373,6 +391,8 @@ export function rejoin(g: Game, log: Game['log'], ticks: number, away: number, s
   const called = () => (g.phase === 'wave' ? g.wave : g.wave - 1);
   for (let i = 0; i <= steps; i++) {
     while (called() < starts.length && starts[called()] <= i * step_ms && g.phase !== 'won' && apply(g, { t: 'start' })) { /* due */ }
+    // a break that began while the page was away brings its guardian out too (refused for other waves)
+    if (called() < starts.length && starts[called()] - RULES.breakMs <= i * step_ms) apply(g, { t: 'break' });
     if (i < steps) step(g);
   }
 }

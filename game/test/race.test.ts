@@ -102,3 +102,43 @@ test('a finished board is borne out by its log, and a padded result is not', () 
   assert.equal(E.bearsOut(config, g.log, { ...claim, lives: claim.lives + 1 }), false);
   assert.equal(E.bearsOut(config, g.log, { ...claim, gold: claim.gold + 100 }), false);
 });
+
+test('the guardian comes out when the break starts, once, and the log still replays', () => {
+  const g = race();
+  g.lives = 10_000;
+  for (let w = 1; w <= 5; w++) {
+    assert.equal(E.apply(g, { t: 'break' }), false);
+    E.apply(g, { t: 'start' });
+    run(g, 100_000);
+  }
+  assert.equal(E.apply(g, { t: 'break' }), true);
+  const rolled = g.lastSummon;
+  assert.notEqual(rolled, null);
+  assert.deepEqual([g.wave, g.phase], [6, 'prep']);
+  assert.equal(g.creeps.filter((c) => c.boss).length, rolled === 'interest' ? 0 : 1);
+  assert.equal(E.apply(g, { t: 'break' }), false);
+  run(g, 100);
+  E.apply(g, { t: 'start' });
+  assert.equal(g.lastSummon, rolled);
+  assert.ok(g.creeps.filter((c) => c.boss).length <= 1);
+  run(g, 200);
+  const again = race();
+  again.lives = 10_000;
+  E.follow(again, g.log, 0, g.ticks);
+  assert.equal(E.fingerprint(again), E.fingerprint(g));
+});
+
+test('a board still fighting when the break starts gets the same guardian', () => {
+  const slow = race(), quick = race();
+  for (const g of [slow, quick]) {
+    g.lives = 10_000;
+    for (let w = 1; w <= 4; w++) { E.apply(g, { t: 'start' }); run(g, 100_000); }
+    E.apply(g, { t: 'start' });
+  }
+  run(slow, 100);
+  run(quick, 100_000);
+  assert.equal(E.apply(slow, { t: 'break' }), true);
+  assert.equal(E.apply(quick, { t: 'break' }), true);
+  assert.equal(slow.lastSummon, quick.lastSummon);
+  assert.deepEqual([slow.phase, slow.wave], ['wave', 5]);
+});

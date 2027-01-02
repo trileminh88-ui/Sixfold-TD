@@ -1,10 +1,10 @@
-import { BALANCE_VERSION } from '../src/data.ts';
+import { BALANCE_VERSION, RULES } from '../src/data.ts';
 
 // Rules of one race room, with no network in it: the Durable Object feeds it messages and a clock.
 export const MAX_PLAYERS = 8;
 export const REJOIN_MS = 120_000;
 export const FIRST_WAVE_MS = 30_000;
-export const BREAK_MS = 30_000; // after every 5th wave
+export const BREAK_MS = RULES.breakMs; // after every 5th wave
 /** Countdown started by the first player to clear a wave. */
 export const COUNTDOWN_MS = { easy: 20_000, normal: 15_000, hard: 10_000 } as const;
 
