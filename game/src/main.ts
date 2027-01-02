@@ -4,7 +4,7 @@ import { CYCLE, DIFFICULTY, ELEMENTS, ELEMENT_INFO, LENGTHS, RULES, TRAIT_INFO, 
 import * as E from './engine.ts';
 import * as MP from './race.ts';
 import { TOWERS, UPGRADES, upgradePrice } from './towers.ts';
-import { drawAura, drawBuff, drawCreeps, drawMotes, drawPosed, drawShots, drawUpgrade, resetAnim, seeAttack, upgradeHop } from './anim.ts';
+import { drawAura, drawBuff, drawCreeps, drawHeart, drawMotes, drawPosed, drawRipple, drawShots, drawUpgrade, resetAnim, seeAttack, upgradeHop } from './anim.ts';
 import { ambience, play, setSound, soundOn, unlock } from './sound.ts';
 import { drawMap, SKY_CELLS } from './board.ts';
 import './style.css';
@@ -517,7 +517,17 @@ function drawFlag(x: number, y: number, cell: number) {
 
 function drawTower(t: E.Tower, cell: number) {
   const now = performance.now();
-  if (t.firedAt !== undefined && t.aim) seeAttack(t.uid, t.id, t.firedAt, t.x, t.y, t.aim, now, t.aimUid);
+  if (t.firedAt !== undefined && t.aim) {
+    // what the burst should show: hits stacked on one creep, or how badly the target is hurt
+    const mark = TOWERS[t.id].skill?.t === 'missing' ? game!.creeps.find((c) => c.uid === t.aimUid) : undefined;
+    const skill = TOWERS[t.id].skill;
+    const power = skill?.t === 'missing' ? (mark ? 1 - mark.hp / mark.maxHp : 1)
+      : skill?.t === 'far' ? Math.hypot(t.aim.x - t.x - 0.5, t.aim.y - t.y - 0.5) * E.UNITS_PER_CELL / 700
+      : skill?.t === 'charge' ? Math.floor(t.count / skill.every)
+      : skill?.t === 'quake' || skill?.t === 'bounty' ? t.count
+      : t.stacks;
+    seeAttack(t.uid, t.id, t.firedAt, t.x, t.y, t.aim, now, t.aimUid, power);
+  }
   const def = TOWERS[t.id], cx = (t.x + 0.5) * cell, cy = (t.y + 0.5) * cell;
   const img = sprite(t.id);
   ctx.globalAlpha = t.ghost ? 0.85 : 1;
@@ -632,6 +642,10 @@ function draw() {
   for (const t of game.towers) {
     const from = t.damage && t.damage.until > game.ticks && game.towers.find((o) => o.uid === t.damage!.by);
     if (from) drawBuff(ctx, t.uid, t.damage!.until, TOWERS[from.id].tier - 1, from, t, cell, ART_CELLS, performance.now());
+    const by = t.speed && t.speed.until > game.ticks && game.towers.find((o) => o.uid === t.speed!.by);
+    if (by && by.id.startsWith('bachxa')) drawRipple(ctx, t.uid, t.speed!.until, TOWERS[by.id].tier - 1, t, cell, ART_CELLS, performance.now());
+    const skill = TOWERS[t.id].skill;
+    if (skill?.t === 'lives') drawHeart(ctx, t.uid, Math.floor(t.count / skill.every), t, cell, ART_CELLS, performance.now());
   }
   const views = game.creeps.map((c) => {
     const armor = E.armorOf(game!, c.wave);

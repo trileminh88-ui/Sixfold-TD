@@ -41,7 +41,7 @@ export interface Tower {
   ammo: number;
   moveWait: number;
   damage?: { amount: number; until: number; by?: number }; // buffs received (until = tick; `by` is for the drawing only)
-  speed?: { amount: number; until: number };
+  speed?: { amount: number; until: number; by?: number };
   ghost?: { born: number; until: number; scale: number }; // a clone, on a cell of its own
   firedAt?: number; // tick of the last attack and where it was aimed, for the drawing only
   aim?: Pos;
@@ -424,7 +424,7 @@ function cast(g: Game, t: Tower, s: Extract<Skill, { t: 'buff' | 'clone' }>) {
     t.ability = s.every;
     const buff = { amount: s.amount, until: g.ticks + ticksFor(s.lasts) };
     if (s.stat === 'damage') best.damage = { ...buff, by: t.uid };
-    else best.speed = buff;
+    else best.speed = { ...buff, by: t.uid };
     return;
   }
   // The clone is as strong as its caster's budget, never stronger than the original.
@@ -509,7 +509,7 @@ function attack(g: Game, t: Tower, c: Creep) {
     case 'burn': for (const v of around(g, at, s.radius)) dot(v, damage, s.lasts); drawFx(g, 'ring', at, at, s.radius, def.attack, 0.3); break;
     case 'boomerang': along(beyond(s.reach), s.width); break;
     case 'frenzy': splash(); t.stacks++; break;
-    case 'quake': splash(); if (random(g) < s.chance) area(at, s.radius, s.bonus); break;
+    case 'quake': splash(); if (random(g) < s.chance) { area(at, s.radius, s.bonus); t.count++; } break; // counted for the screen
     case 'near': hit(c, Math.max(0.4, Math.min(3, 600 / Math.max(1, between(from, at))))); break;
     case 'far': hit(c, Math.max(0.2, Math.min(1.6, between(from, at) / 700))); break;
     case 'reload': splash(); t.ammo--; break;
@@ -669,6 +669,7 @@ function deaths(g: Game) {
       g.goldPart -= extra;
       g.gold += bounty(g, c.wave) + extra;
       if (s?.t === 'lives' && killer && ++killer.count % s.every === 0) g.lives++;
+      if (s?.t === 'bounty' && killer) killer.count++; // counted for the screen
     }
   }
 }
