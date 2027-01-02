@@ -109,6 +109,8 @@ button.go .mk, button.danger .mk, .sheet .acts button.up .mk { fill: currentColo
 .tray .slot[aria-pressed="true"] { border-top-color: var(--gold); background: var(--on); box-shadow: none; }
 .tray .slot small { color: var(--gold); font-size: 10px; line-height: 12px; }
 .atk { color: var(--ink); white-space: nowrap; }
+.singles .atk { font-size: 11px; }
+.found .atk { display: block; }
 .tray .atk { font-size: 10px; line-height: 12px; }
 .tray .slot { min-width: 46px; }
 .tray .atk .mk { width: 9px; height: 9px; }
@@ -183,7 +185,7 @@ button.wide { min-height: 52px; }
 .sheet h4 { margin: 10px 0 5px; font-size: 11px; color: var(--dim); }
 .found { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; margin-bottom: 5px; }
 .found img.art, .found .badge { width: 44px; height: 44px; object-fit: contain; flex: none; }
-.singles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.singles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
 .singles > div { display: flex; flex-direction: column; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 5px 2px; font-size: 12px; line-height: 15px; text-align: center; }
 .singles img.art, .singles .badge { width: 40px; height: 40px; object-fit: contain; }
 

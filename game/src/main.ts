@@ -257,6 +257,16 @@ function dockHtml(g: E.Game) {
 const atk = (id: string) => `<span class="atk">${mk('damage')}${Math.round(TOWERS[id].dps)}</span>`;
 const WEAK_BASIC: [string, string] = ['Trụ nguyên tố mạnh hơn nhiều so với Cung, Pháo cùng số vàng.', 'Element towers hit far harder than Arrows and Cannons for the same gold.'];
 
+/** The same for every level of a tower, "6/10/27", for the tower lists. */
+function atkLevels(id: string) {
+  const line = id.replace(/\d+$/, ''), all: string[] = [];
+  for (let n = 1; Object.hasOwn(TOWERS, `${line}${n}`); n++) {
+    const d = Math.round(TOWERS[`${line}${n}`].dps);
+    all.push(d < 10000 ? `${d}` : `${Math.round(d / 1000)}k`);
+  }
+  return `<span class="atk">${mk('damage')}${all.join('/') || Math.round(TOWERS[id].dps)}</span>`;
+}
+
 function trayHtml(g: E.Game) {
   const slots = UPGRADES[''].filter((id) => E.unlocked(g, id)).map((id) => {
     const cost = upgradePrice('', id);
@@ -309,7 +319,7 @@ function findHtml() {
   const first = Object.values(TOWERS).filter((t) => t.tier === 1 && /1$/.test(t.id) && !/^(arrow|cannon|periodic)/.test(t.id));
   const of = (n: number) => first.filter((t) => t.elements.length === n && (n < 3 && finding.length > n
     ? t.elements.every((e) => finding.includes(e)) : finding.every((e) => t.elements.includes(e))));
-  const row = (id: string) => `<div class="found">${badge(id)}<div><b>${TOWERS[id][lang]}</b> ${icons(id)} ${atk(id)}${game && E.banned(game, id) ? ` <em class="banned">${T('bị cấm', 'banned')}</em>` : ''}<small>${TOWERS[id].desc?.[lang] ?? ''}</small></div></div>`;
+  const row = (id: string) => `<div class="found">${badge(id)}<div><b>${TOWERS[id][lang]}</b> ${icons(id)} ${atkLevels(id)}${game && E.banned(game, id) ? ` <em class="banned">${T('bị cấm', 'banned')}</em>` : ''}<small>${TOWERS[id].desc?.[lang] ?? ''}</small></div></div>`;
   const group = (title: string, list: { id: string }[]) => (list.length ? `<h4>${title}</h4>${list.map((t) => row(t.id)).join('')}` : '');
   const n = finding.length;
   const hint = [
@@ -321,7 +331,7 @@ function findHtml() {
   const singles = of(1);
   return `<div class="hint"><span>${hint}</span>${n ? btn('findclear', T('Xoá', 'Clear')) : ''}</div>
     <div class="picks">${ELEMENTS.map((e) => btn(`find:${e}`, `${icon(e)}<span>${elementName(e)}</span>`, { on: finding.includes(e) })).join('')}</div>
-    ${n === 0 ? `<h4>${T('Trụ đơn', 'Single towers')}</h4><div class="singles">${singles.map((t) => `<div>${badge(t.id)}<span>${TOWERS[t.id][lang]}</span>${icons(t.id)}${atk(t.id)}</div>`).join('')}</div>`
+    ${n === 0 ? `<h4>${T('Trụ đơn', 'Single towers')}</h4><div class="singles">${singles.map((t) => `<div>${badge(t.id)}<span>${TOWERS[t.id][lang]}</span>${icons(t.id)}${atkLevels(t.id)}</div>`).join('')}</div>`
       : `${group(T('Trụ đơn', 'Single towers'), n === 1 ? singles : [])}${group(T('Trụ đôi', 'Dual towers'), n === 3 ? [] : of(2))}${group(T('Trụ ba', 'Triple towers'), of(3))}${group(T('Nâng từ một trong các trụ đôi', 'Built from one of these duals'), n === 3 ? of(2) : [])}`}`;
 }
 
@@ -389,7 +399,7 @@ function guideHtml() {
       <h2>${T('Khắc hệ', 'Counters')}</h2>
       <p>${ELEMENTS.map((e) => `<span class="nowrap">${tint(e)} → ${tint(CYCLE[e].beats)}</span>`).join('<br>')}</p>
       <p>${T('Bắn theo chiều mũi tên: x2. Ngược chiều: một nửa.', 'Along the arrow: x2 damage. Against it: half.')}</p>`],
-    [T('Trụ cơ bản', 'Basic towers'), `<p>${mk('damage')} ${T('Sát thương mỗi giây lên 1 quái, chưa tính khắc hệ.', 'Damage per second on one creep, before counters.')}</p>` + basics.map((t) => `<div class="found">${badge(t.id)}<div><b>${TOWERS[t.id][lang]}</b> ${icons(t.id)} <span class="dim">${mk('gold')}${t.cost}</span> ${atk(t.id)}<small>${t.desc?.[lang] ?? ''}</small></div></div>`).join('') + `<p><b>${T('Mẹo', 'Tip')}:</b> ${T(...WEAK_BASIC)}</p>`],
+    [T('Trụ cơ bản', 'Basic towers'), `<p>${mk('damage')} ${T('Sát thương mỗi giây lên 1 quái theo từng cấp, chưa tính khắc hệ.', 'Damage per second on one creep at each level, before counters.')}</p>` + basics.map((t) => `<div class="found">${badge(t.id)}<div><b>${TOWERS[t.id][lang]}</b> ${icons(t.id)} <span class="dim">${mk('gold')}${t.cost}</span> ${atkLevels(t.id)}<small>${t.desc?.[lang] ?? ''}</small></div></div>`).join('') + `<p><b>${T('Mẹo', 'Tip')}:</b> ${T(...WEAK_BASIC)}</p>`],
     [T('Trụ nâng cao', 'Advanced towers'), `<div class="guide-three">${['W2', 'ngutinh1', 'thuytinh1'].map((id) => (Object.hasOwn(TOWERS, id) ? badge(id) : '')).join('<b>→</b>')}</div>
       <p>${T('Nâng trụ đơn lên cấp 2. Có thêm hệ thứ hai thì tiến hoá thành trụ đôi.', 'Upgrade a single tower to level 2. With a second element it evolves into a dual tower.')}</p>
       <p>${T('Có hệ thứ ba thì trụ đôi lên trụ ba.', 'With a third element the dual becomes a triple.')}</p>
