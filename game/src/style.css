@@ -27,25 +27,25 @@ em { font-style: normal; color: var(--low); }
 button.go .mk, button.danger .mk, .sheet .acts button.up .mk { fill: currentColor; }
 .chips { display: flex; gap: 4px; margin-bottom: 3px; }
 .chips > span { background: var(--card); border: 1px solid var(--line); border-radius: 4px; height: 36px; padding: 1px 8px; display: flex; flex-direction: column; justify-content: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.chips small { font-size: 11px; line-height: 12px; }
-.chips b { font-size: 15px; line-height: 16px; }
+.chips small { font-size: 10px; line-height: 12px; }
+.chips b { font-size: 13px; line-height: 16px; }
 /* Equal cells: every counter and wave box is one column wide and 44px tall. */
 .hud, .side-head .strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 40px; gap: 4px; margin-bottom: 3px; }
 .side-head .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .hud .cell, .side-head .cell { box-sizing: border-box; min-width: 0; min-height: 0; height: 44px; margin: 0; padding: 1px 3px; display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; white-space: nowrap; text-align: center; font-variant-numeric: tabular-nums; background: var(--card); border: 1px solid var(--line); border-radius: 4px; color: var(--ink); }
 .chips.hud > .cell { height: 44px; padding: 1px 3px; }
-.cell small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 11px; line-height: 14px; color: var(--dim); }
-.cell b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 15px; line-height: 18px; }
-.cell.now b { font-size: 12px; line-height: 16px; }
-.cell.next b { font-size: 11px; line-height: 16px; }
+.cell small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 10px; line-height: 14px; color: var(--dim); }
+.cell b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 18px; }
+.cell.now b { font-size: 11px; line-height: 16px; }
+.cell.next b { font-size: 10px; line-height: 16px; }
 .cell.now { border-width: 2px; }
-.cell .dmg { display: flex; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 700; }
+.cell .dmg { display: flex; gap: 6px; font-size: 11px; line-height: 16px; font-weight: 700; }
 .cell img.el { width: 12px; height: 12px; vertical-align: -2px; margin-right: 1px; }
 .cell.own { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-evenly; align-content: center; gap: 2px 4px; }
-.own i { display: flex; align-items: center; gap: 2px; font-style: normal; font-size: 12px; line-height: 14px; }
+.own i { display: flex; align-items: center; gap: 2px; font-style: normal; font-size: 11px; line-height: 14px; }
 .own i.none { opacity: .3; }
-.cell.own i b { font-size: 12px; line-height: 14px; }
-.hud .cell.help { position: relative; font-size: 16px; font-weight: 700; }
+.cell.own i b { font-size: 11px; line-height: 14px; }
+.hud .cell.help { position: relative; font-size: 14px; font-weight: 700; }
 .hud > .cell.help { grid-column: 4; grid-row: 1 / span 2; height: 100%; }
 .chips.hud > .cell.help { grid-row: 1; }
 .score { font-size: 17px; }
@@ -56,7 +56,7 @@ button.go .mk, button.danger .mk, .sheet .acts button.up .mk { fill: currentColo
 #app.wide #top > .sx-unzoom { left: calc(var(--map-x) + var(--map-w) - 106px); top: 56px; width: 100px; margin: 0; pointer-events: auto; }
 #top .sx-news { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 4px; padding: 6px 10px; text-align: left; background: var(--card); border: 2px solid var(--gold); font-size: 14px; line-height: 19px; }
 #top .sx-news img { width: 40px; height: 40px; object-fit: contain; image-rendering: pixelated; flex: none; }
-#top .sx-news small { display: block; color: var(--dim); font-size: 12px; }
+#top .sx-news small { display: block; color: var(--dim); font-size: 11px; }
 .sx-bans { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .sx-bans span { position: relative; display: flex; flex-direction: column; align-items: center; padding: 4px 2px; background: var(--control); border: 1px solid var(--line); border-radius: 4px; font-size: 11px; text-align: center; }
 .sx-bans span::after { content: "✕"; position: absolute; top: 4px; right: 5px; color: #ff8a70; font-weight: 700; font-size: 14px; }
@@ -67,7 +67,7 @@ button.go .mk, button.danger .mk, .sheet .acts button.up .mk { fill: currentColo
 
 #dock { position: absolute; right: 6px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
 #dock.left { right: auto; left: 6px; align-items: flex-start; }
-#dock button, #dock .left { height: 42px; min-height: 42px; padding: 0 10px; background: var(--card); font-size: 15px; font-weight: 700; white-space: nowrap; }
+#dock button, #dock .left { height: 42px; min-height: 42px; padding: 0 10px; background: var(--card); font-size: 13px; font-weight: 700; white-space: nowrap; }
 #dock .ctl { display: flex; gap: 5px; }
 #dock.left .ctl { flex-direction: row-reverse; }
 #dock button.icon { width: 44px; padding: 0; }
@@ -80,13 +80,13 @@ button.go .mk, button.danger .mk, .sheet .acts button.up .mk { fill: currentColo
 #sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; }
 .tray { display: flex; height: 68px; background: var(--card); border-top: 1px solid var(--line); }
 .tray .slots { flex: 1; min-width: 0; display: flex; overflow-x: auto; }
-.tray .slot { position: relative; white-space: nowrap; min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; border-top: 3px solid transparent; border-radius: 0; background: none; padding: 0 1px; font-size: 12px; line-height: 13px; }
+.tray .slot { position: relative; white-space: nowrap; min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; border-top: 3px solid transparent; border-radius: 0; background: none; padding: 0 1px; font-size: 11px; line-height: 13px; }
 .tray .mine { position: absolute; top: 1px; right: 2px; line-height: 0; }
 .tray .mine img.el { width: 12px; height: 12px; }
-.tray .beats { color: var(--dim); font-size: 11px; line-height: 13px; }
+.tray .beats { color: var(--dim); font-size: 10px; line-height: 13px; }
 .tray .beats img.el { width: 12px; height: 12px; vertical-align: -2px; }
 .tray .slot[aria-pressed="true"] { border-top-color: var(--gold); background: var(--on); box-shadow: none; }
-.tray .slot small { color: var(--gold); font-size: 11px; line-height: 13px; }
+.tray .slot small { color: var(--gold); font-size: 10px; line-height: 13px; }
 .tray .slot .badge, .tray .slot img.art { width: 22px; height: 22px; }
 .x { width: 40px; flex: none; padding: 0; font-size: 18px; }
 #top p.note { margin: 0; padding: 5px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; pointer-events: none; }
@@ -98,8 +98,8 @@ button.go .mk, button.danger .mk, .sheet .acts button.up .mk { fill: currentColo
 .sheet .acts { display: flex; gap: 6px; padding: 6px 8px 8px; }
 .sheet .acts button { flex: 1; min-height: 48px; }
 .tree { display: grid; grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 5px; }
-.node { display: flex; flex-direction: column; align-items: center; padding: 5px 2px; background: var(--card); font-size: 12px; line-height: 15px; min-width: 0; }
-.node span:not(.badge) { display: flex; min-height: 15px; } .node small { font-size: 11px; line-height: 13px; }
+.node { display: flex; flex-direction: column; align-items: center; padding: 5px 2px; background: var(--card); font-size: 11px; line-height: 15px; min-width: 0; }
+.node span:not(.badge) { display: flex; min-height: 15px; } .node small { font-size: 10px; line-height: 13px; }
 .node.off { border-style: dashed; } .node.off .badge { filter: grayscale(1) brightness(.7); }
 .node strong { color: var(--gold); }
 .node img.el { width: 13px; height: 13px; }
@@ -155,7 +155,7 @@ button.wide { min-height: 52px; }
 .hint b { color: var(--gold); }
 .picks { display: flex; gap: 4px; }
 .picks button { flex: 1; min-width: 0; padding: 4px 0; font-size: 11px; line-height: 14px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.sheet h4 { margin: 10px 0 5px; font-size: 12px; color: var(--dim); }
+.sheet h4 { margin: 10px 0 5px; font-size: 11px; color: var(--dim); }
 .found { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; margin-bottom: 5px; }
 .found img.art, .found .badge { width: 44px; height: 44px; object-fit: contain; flex: none; }
 .singles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
@@ -210,12 +210,12 @@ button.wide { min-height: 52px; }
 .err { color: var(--low); }
 :root { --el-light: #f2d15c; --el-dark: #9b6bd6; --el-water: #4aa8ee; --el-fire: #ef6b4a; --el-nature: #57b86b; --el-earth: #b88a5a; }
 .rivals { display: flex; gap: 4px; max-width: calc(100vw - 12px); overflow-x: auto; }
-.rivals > span { flex: none; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 2px 7px; font-size: 12px; line-height: 15px; white-space: nowrap; display: flex; flex-direction: column; justify-content: center; }
-.rivals small { font-size: 11px; line-height: 13px; }
+.rivals > span { flex: none; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 2px 7px; font-size: 11px; line-height: 15px; white-space: nowrap; display: flex; flex-direction: column; justify-content: center; }
+.rivals small { font-size: 10px; line-height: 13px; }
 .rivals .out { opacity: .5; }
 
 /* Watching another board. */
-.rivals > button.rival { flex: none; min-height: 44px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; background: var(--card); padding: 2px 7px; font-size: 12px; line-height: 15px; white-space: nowrap; }
+.rivals > button.rival { flex: none; min-height: 44px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; background: var(--card); padding: 2px 7px; font-size: 11px; line-height: 15px; white-space: nowrap; }
 /* Watching a board (design system: RaceWatch). */
 .sx-watch { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
 .sx-watch-list { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; }
@@ -280,3 +280,6 @@ button.tall { min-height: 64px; font-size: 17px; }
 .sheet.slim header small { margin-top: 2px; }
 #dock button.danger.ask { background: var(--danger); min-width: 124px; line-height: 16px; }
 #dock button.ask small { color: #fff; line-height: 13px; }
+
+/* In-match text sits one step under the page size. */
+#sheet, #top > .card, #top .note { font-size: 13px; line-height: 18px; }
