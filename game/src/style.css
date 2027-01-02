@@ -108,6 +108,9 @@ button.wide { min-height: 52px; }
 @media (max-height: 700px) {
   .node img.art, .node .badge { display: none; }
   .node { padding: 6px 2px; }
+  /* one row of branches: there is room to keep the picture */
+  .tree.few .node img.art { display: block; width: 36px; height: 36px; }
+  .tree.few .node .badge { display: inline-flex; }
   .me { padding: 4px 10px; }
   .me img.art { width: 36px; height: 36px; }
 }
