@@ -99,7 +99,7 @@ button.go .mk, button.danger .mk, .sheet .acts button.up .mk { fill: currentColo
 #dock .left { min-width: 104px; border: 1px solid var(--line); border-radius: 4px; display: flex; flex-direction: column; justify-content: center; line-height: 15px; }
 
 #sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; }
-.tray { display: flex; height: 72px; background: var(--card); border-top: 1px solid var(--line); }
+.tray { display: flex; height: 68px; background: var(--card); border-top: 1px solid var(--line); }
 .tray .slots { flex: 1; min-width: 0; display: flex; overflow-x: auto; }
 .tray .slot { position: relative; white-space: nowrap; min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; border-top: 3px solid transparent; border-radius: 0; background: none; padding: 0 1px; font-size: 11px; line-height: 13px; }
 .tray .mine { position: absolute; top: 1px; right: 2px; line-height: 0; }
@@ -109,10 +109,33 @@ button.go .mk, button.danger .mk, .sheet .acts button.up .mk { fill: currentColo
 .tray .slot[aria-pressed="true"] { border-top-color: var(--gold); background: var(--on); box-shadow: none; }
 .tray .slot small { color: var(--gold); font-size: 10px; line-height: 12px; }
 .atk { color: var(--ink); white-space: nowrap; }
+button.found { width: 100%; text-align: left; }
+.tree-top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font-size: 15px; }
+.frame { border: 1px solid var(--gold); border-radius: 4px; background: var(--card); padding: 8px 4px; margin-bottom: 8px; text-align: center; }
+.frame > small { display: block; color: var(--dim); margin: 2px 0 6px; }
+.frame h4 { margin: 0 0 6px; }
+.steps { display: flex; justify-content: center; align-items: center; gap: 2px; font-size: 11px; line-height: 14px; }
+.steps > div { display: flex; flex-direction: column; align-items: center; width: 58px; }
+.steps > i { font-style: normal; color: var(--dim); }
+.steps img.art, .steps .badge, .kids img.art, .kids .badge { width: 40px; height: 40px; object-fit: contain; }
+.kids { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; padding: 0 3px; }
+.kids > button { display: flex; flex-direction: column; align-items: center; padding: 5px 2px; font-size: 12px; line-height: 15px; }
+/* the tray on a phone: two rows, no sideways scroll */
+#app:not(.wide) .tray .slots { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 34px; overflow: hidden; }
+#app:not(.wide) .tray .slot { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center; align-content: center; align-items: center; column-gap: 3px; min-width: 0; min-height: 0; padding: 0; border: 0; }
+#app:not(.wide) .tray .slot::after { content: ''; flex-basis: 100%; order: 1; }
+#app:not(.wide) .tray .slot[aria-pressed="true"] { box-shadow: inset 0 2px 0 var(--gold); }
+#app:not(.wide) .tray .slot .badge, #app:not(.wide) .tray .slot img.art { width: 17px; height: 17px; }
+#app:not(.wide) .tray .slot b { font-size: 10.5px; }
+#app:not(.wide) .tray .slot[data-tower^="periodic"] { column-gap: 1px; }
+#app:not(.wide) .tray .slot[data-tower^="periodic"] b { font-size: 9.5px; }
+#app:not(.wide) .tray .slot[data-tower^="periodic"] .badge, #app:not(.wide) .tray .slot[data-tower^="periodic"] img.art { width: 13px; height: 13px; }
+#app:not(.wide) .tray .slot .atk, #app:not(.wide) .tray .slot small { order: 2; margin: 0; }
+#app:not(.wide) .tray .beats, #app:not(.wide) .tray .mine { display: none; }
+#app:not(.wide) .tray .mk { width: 8px; height: 8px; margin-right: 1px; }
 .singles .atk { font-size: 11px; }
 .found .atk { display: block; }
 .tray .atk { font-size: 10px; line-height: 12px; }
-.tray .slot { min-width: 46px; }
 .tray .atk .mk { width: 9px; height: 9px; }
 .tray .slot .badge, .tray .slot img.art { width: 19px; height: 19px; }
 .x { width: 40px; flex: none; padding: 0; font-size: 18px; }
@@ -186,7 +209,7 @@ button.wide { min-height: 52px; }
 .found { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; margin-bottom: 5px; }
 .found img.art, .found .badge { width: 44px; height: 44px; object-fit: contain; flex: none; }
 .singles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
-.singles > div { display: flex; flex-direction: column; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 5px 2px; font-size: 12px; line-height: 15px; text-align: center; }
+.singles > button { display: flex; flex-direction: column; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 5px 2px; font-size: 12px; line-height: 15px; text-align: center; }
 .singles img.art, .singles .badge { width: 40px; height: 40px; object-fit: contain; }
 
 /* Multiplayer screens, after the design system (entry, lobby, create, room). */

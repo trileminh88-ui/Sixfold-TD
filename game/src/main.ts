@@ -129,6 +129,7 @@ let helpTab: 'guide' | 'towers' = 'guide';
 let lobbyHelp = false; // the "?" page over the screens outside a match
 let guide: 'how' | 'towers' | null = null; // the guidebook, opened from the first screen and the lobby
 let guidePage = 0;
+let opened: string[] = []; // towers opened in the guide's tree, newest last
 let finding: Element[] = []; // elements picked in the tower guide, oldest first
 let info: 'now' | 'next' | null = null; // the wave explanation card
 let choice: string | null = null; // upgrade highlighted in the tree
@@ -233,7 +234,7 @@ const levelsHtml = (g: E.Game) => ELEMENTS.filter((e) => g.levels[e] > 0).map((e
 function noteHtml() {
   if (armed !== noted.id) noted = { id: armed, until: performance.now() + 4000 };
   if (!armed || performance.now() > noted.until) return '';
-  return `<p class="note"><b>${towerName(armed)}</b>: ${TOWERS[armed].desc?.[lang] ?? ''} ${T('Chạm ô để xây.', 'Tap a cell to build.')}${/^(arrow|cannon)/.test(armed) && game && hasElement(game) ? `<br>${T('Mẹo', 'Tip')}: ${T(...WEAK_BASIC)}` : ''}</p>`;
+  return `<p class="note"><b>${towerName(armed)}</b>: ${TOWERS[armed].desc?.[lang] ?? ''} ${counterLine(armed)}${T('Chạm ô để xây.', 'Tap a cell to build.')}${/^(arrow|cannon)/.test(armed) && game && hasElement(game) ? `<br>${T('Mẹo', 'Tip')}: ${T(...WEAK_BASIC)}` : ''}</p>`;
 }
 
 function dockHtml(g: E.Game) {
@@ -254,25 +255,30 @@ function dockHtml(g: E.Game) {
 }
 
 /** Damage per second on one creep, before counters. */
-const atk = (id: string) => `<span class="atk">${mk('damage')}${Math.round(TOWERS[id].dps)}</span>`;
+const short = (n: number) => (n < 10000 ? `${Math.round(n)}` : `${Math.round(n / 1000)}k`);
+const atk = (id: string) => `<span class="atk">${mk('damage')}${short(TOWERS[id].dps)}</span>`;
 const WEAK_BASIC: [string, string] = ['Trụ nguyên tố mạnh hơn nhiều so với Cung, Pháo cùng số vàng.', 'Element towers hit far harder than Arrows and Cannons for the same gold.'];
 
 /** The same for every level of a tower, "6/10/27", for the tower lists. */
 function atkLevels(id: string) {
   const line = id.replace(/\d+$/, ''), all: string[] = [];
   for (let n = 1; Object.hasOwn(TOWERS, `${line}${n}`); n++) {
-    const d = Math.round(TOWERS[`${line}${n}`].dps);
-    all.push(d < 10000 ? `${d}` : `${Math.round(d / 1000)}k`);
+    all.push(short(TOWERS[`${line}${n}`].dps));
   }
-  return `<span class="atk">${mk('damage')}${all.join('/') || Math.round(TOWERS[id].dps)}</span>`;
+  return `<span class="atk">${mk('damage')}${all.join('/') || short(TOWERS[id].dps)}</span>`;
 }
+
+const counterLine = (id: string) => {
+  const e = TOWERS[id].elements.length === 1 ? TOWERS[id].elements[0] : undefined;
+  return e ? `${T('Khắc', 'Beats')} ${tint(CYCLE[e].beats)}. ` : '';
+};
 
 function trayHtml(g: E.Game) {
   const slots = UPGRADES[''].filter((id) => E.unlocked(g, id)).map((id) => {
     const cost = upgradePrice('', id);
     const e = TOWERS[id].elements[0];
     const tip = e ? `${T('khắc', 'beats')} ${icon(CYCLE[e].beats)}` : T('không hệ', 'no element');
-    return `<button data-tower="${id}" class="slot" aria-pressed="${armed === id}" ${g.gold < cost ? 'disabled' : ''}>${e ? `<span class="mine">${icon(e)}</span>` : ''}${badge(id)}<b>${id.startsWith('F') ? T('Ngựa', 'Horse') : towerName(id).replace(/ I$/, '')}</b><span class="beats">${tip}</span>${atk(id)}<small>${mk('gold')}${cost}</small></button>`;
+    return `<button data-tower="${id}" class="slot" aria-pressed="${armed === id}" ${g.gold < cost ? 'disabled' : ''}>${e ? `<span class="mine">${icon(e)}</span>` : ''}${badge(id)}<b>${id.startsWith('F') ? T('Ngựa', 'Horse') : id.startsWith('periodic') ? T('Ngũ Hành', 'Periodic') : towerName(id).replace(/ I$/, '')}</b><span class="beats">${tip}</span>${atk(id)}<small>${mk('gold')}${short(cost)}</small></button>`;
   }).join('');
   return `<div class="tray"><div class="slots">${slots}</div><button data-act="build" class="x" aria-label="${T('Đóng', 'Close')}">✕</button></div>`;
 }
@@ -314,12 +320,28 @@ function towerHtml(g: E.Game, t: E.Tower) {
     <div class="acts">${acts}</div></div>`;
 }
 
+/** One tower line opened up: its levels in one frame, what it can turn into in the next. */
+function treeHtml(id: string) {
+  const line = id.replace(/\d+$/, '');
+  const levels: string[] = [];
+  for (let n = 1; Object.hasOwn(TOWERS, `${line}${n}`); n++) levels.push(`${line}${n}`);
+  const next = [...new Set(levels.flatMap((l) => UPGRADES[l] ?? []))].filter((o) => !o.startsWith(line));
+  const roman = ['I', 'II', 'III', 'IV', T('Thuần', 'Pure')];
+  const step = (l: string, i: number) => `<div>${badge(l)}<b>${roman[i]}</b><small>${mk('gold')}${TOWERS[l].cost}</small></div>`;
+  const card = (o: string) => `<button data-act="tree:${o}">${badge(o)}<span>${TOWERS[o][lang]}</span><span>${icons(o)}</span></button>`;
+  const first = TOWERS[levels[0]];
+  return `<div class="tree-top">${btn('treeback', `‹ ${T('Quay lại', 'Back')}`)}<div><b>${first[lang]}</b> ${icons(levels[0])}</div></div>
+    <div class="frame">${atkLevels(levels[0])}<small>${first.desc?.[lang] ?? ''}</small><div class="steps">${levels.map(step).join('<i>›</i>')}</div></div>
+    ${next.length ? `<div class="frame"><h4>${first.elements.length === 1 ? T('Thêm 1 hệ thành trụ đôi', 'Add an element: dual towers') : T('Thêm 1 hệ thành trụ ba', 'Add an element: triple towers')}</h4><div class="kids">${next.map(card).join('')}</div></div>` : ''}`;
+}
+
 /** The tower guide: pick up to three elements and see what they build. */
 function findHtml() {
+  if (opened.length) return treeHtml(opened[opened.length - 1]);
   const first = Object.values(TOWERS).filter((t) => t.tier === 1 && /1$/.test(t.id) && !/^(arrow|cannon|periodic)/.test(t.id));
   const of = (n: number) => first.filter((t) => t.elements.length === n && (n < 3 && finding.length > n
     ? t.elements.every((e) => finding.includes(e)) : finding.every((e) => t.elements.includes(e))));
-  const row = (id: string) => `<div class="found">${badge(id)}<div><b>${TOWERS[id][lang]}</b> ${icons(id)} ${atkLevels(id)}${game && E.banned(game, id) ? ` <em class="banned">${T('bị cấm', 'banned')}</em>` : ''}<small>${TOWERS[id].desc?.[lang] ?? ''}</small></div></div>`;
+  const row = (id: string) => `<button class="found" data-act="tree:${id}">${badge(id)}<div><b>${TOWERS[id][lang]}</b> ${icons(id)} ${atkLevels(id)}${game && E.banned(game, id) ? ` <em class="banned">${T('bị cấm', 'banned')}</em>` : ''}<small>${TOWERS[id].desc?.[lang] ?? ''}</small></div></button>`;
   const group = (title: string, list: { id: string }[]) => (list.length ? `<h4>${title}</h4>${list.map((t) => row(t.id)).join('')}` : '');
   const n = finding.length;
   const hint = [
@@ -331,7 +353,7 @@ function findHtml() {
   const singles = of(1);
   return `<div class="hint"><span>${hint}</span>${n ? btn('findclear', T('Xoá', 'Clear')) : ''}</div>
     <div class="picks">${ELEMENTS.map((e) => btn(`find:${e}`, `${icon(e)}<span>${elementName(e)}</span>`, { on: finding.includes(e) })).join('')}</div>
-    ${n === 0 ? `<h4>${T('Trụ đơn', 'Single towers')}</h4><div class="singles">${singles.map((t) => `<div>${badge(t.id)}<span>${TOWERS[t.id][lang]}</span>${icons(t.id)}${atkLevels(t.id)}</div>`).join('')}</div>`
+    ${n === 0 ? `<h4>${T('Trụ đơn', 'Single towers')}</h4><div class="singles">${singles.map((t) => `<button data-act="tree:${t.id}">${badge(t.id)}<span>${TOWERS[t.id][lang]}</span>${icons(t.id)}${atkLevels(t.id)}</button>`).join('')}</div>`
       : `${group(T('Trụ đơn', 'Single towers'), n === 1 ? singles : [])}${group(T('Trụ đôi', 'Dual towers'), n === 3 ? [] : of(2))}${group(T('Trụ ba', 'Triple towers'), of(3))}${group(T('Nâng từ một trong các trụ đôi', 'Built from one of these duals'), n === 3 ? of(2) : [])}`}`;
 }
 
@@ -541,7 +563,7 @@ app.addEventListener('click', (ev) => {
   else if (act === 'guide') {
     if (arg === 'close') guide = null;
     else if (arg === 'prev' || arg === 'next') guidePage = Math.max(0, Math.min(GUIDE_PAGES - 1, guidePage + (arg === 'next' ? 1 : -1)));
-    else { if (arg === 'open') { guidePage = 0; finding = []; } guide = arg === 'towers' ? 'towers' : 'how'; }
+    else { opened = []; if (arg === 'open') { guidePage = 0; finding = []; } guide = arg === 'towers' ? 'towers' : 'how'; }
   }
   else if (act === 'mpkick') MP.kick(Number(arg));
   else if (act === 'mpban') MP.setBan(arg as BanMode);
@@ -557,7 +579,9 @@ app.addEventListener('click', (ev) => {
   else if (act === 'mpnone') return; else if (act === 'speed') speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;
   else if (act === 'pause') paused = !paused;
   else if (act === 'help') { help = !help; info = null; deselect(); }
-  else if (act === 'tab') helpTab = arg as typeof helpTab;
+  else if (act === 'tab') { helpTab = arg as typeof helpTab; opened = []; }
+  else if (act === 'tree') opened.push(arg);
+  else if (act === 'treeback') opened.pop();
   else if (act === 'find') {
     const e = arg as Element;
     finding = finding.includes(e) ? finding.filter((x) => x !== e) : [...finding, e].slice(-3);
