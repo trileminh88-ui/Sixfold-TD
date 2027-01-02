@@ -41,7 +41,7 @@ em { font-style: normal; color: var(--low); }
 @media (max-width: 370px) { .chips > span { padding: 1px 5px; } .chips > span.own { padding: 1px; gap: 0 2px; } .own i { gap: 1px; } .strip button { padding: 2px 5px; } .strip .now { letter-spacing: -.1px; } }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; }
 .card p:last-child { margin: 0; }
-#top > .toast { border: 2px solid var(--gold); pointer-events: none; }
+#top .toast { border: 2px solid var(--gold); pointer-events: none; }
 
 #dock { position: absolute; right: 6px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
 #dock.left { right: auto; left: 6px; align-items: flex-start; }
@@ -67,7 +67,7 @@ em { font-style: normal; color: var(--low); }
 .tray .slot small { color: var(--gold); font-size: 11px; line-height: 13px; }
 .tray .slot .badge, .tray .slot img.art { width: 22px; height: 22px; }
 .x { width: 40px; flex: none; padding: 0; font-size: 18px; }
-#top > p.note { margin: 0; padding: 5px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; pointer-events: none; }
+#top p.note { margin: 0; padding: 5px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; pointer-events: none; }
 .bar { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; background: var(--card); border-top: 2px solid var(--gold); }
 .sheet { max-height: 62vh; max-height: 62dvh; display: flex; flex-direction: column; background: var(--bg); border-top: 2px solid var(--gold); }
 .sheet header { display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 12px; background: var(--card); }
@@ -153,21 +153,30 @@ button.wide { min-height: 52px; }
 .rivals small { font-size: 11px; line-height: 13px; }
 .rivals .out { opacity: .5; }
 
-/* iPad and desktop held sideways: the map keeps the whole height, controls and sheets sit beside it */
-@media (orientation: landscape) and (min-width: 900px) and (min-height: 600px) {
-  #app { max-width: min(100vw, calc(69vh + 330px)); }
-  #dock .ctl, #dock.left .ctl { flex-direction: column; align-items: stretch; }
-  #dock .rivals { flex-direction: column; }
-  #app:has(.tray) #dock { right: 82px; }
-  #app:has(.tray) #dock.left { right: auto; }
-  #sheet:has(.tray) { left: auto; top: 88px; width: 76px; }
-  .tray { flex-direction: column; height: 100%; border: 1px solid var(--line); }
-  .tray .slots { flex-direction: column; overflow-x: hidden; overflow-y: auto; min-height: 0; }
-  .tray .slot { flex: 0 0 auto; min-height: 66px; }
-  .tray .x { width: 100%; }
-  .tray .slot { white-space: normal; text-align: center; }
-  #sheet:has(.sheet) { left: auto; top: 88px; width: 270px; }
-  #sheet.left:has(.sheet) { left: 0; right: auto; }
-  .sheet, .sheet.lookup { height: 100%; max-height: 100%; border: 1px solid var(--gold); }
-  .sheet .body { flex: 1; min-height: 0; }
-}
+/* Wide layout (design system: WideLayout). Map on the left, tray, sheets and controls in a column on the right; players on the far left in a race. */
+#app.wide { max-width: none; }
+#app.wide #top { top: 0; bottom: 0; left: 0; right: 0; pointer-events: none; }
+#app.wide #top > * { position: absolute; }
+#app.wide .chips { left: calc(var(--map-x) + 6px); width: calc(var(--map-w) - 12px); top: 10px; }
+#app.wide .head { left: var(--panel-x); width: var(--panel-w); top: 4px; display: flex; flex-direction: column; gap: 4px; pointer-events: auto; }
+#app.wide .head .strip { margin: 0; }
+#app.wide .head .own { display: flex; justify-content: space-between; height: 36px; align-items: center; padding: 0 12px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; }
+#app.wide #sheet { left: var(--panel-x); width: var(--panel-w); right: auto; top: var(--head-h); bottom: var(--foot-h); display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+#app.wide #sheet > * { pointer-events: auto; }
+#app.wide .tray { flex: none; border: 1px solid var(--line); }
+#app.wide .tray .x { display: none; }
+#app.wide .sheet { flex: 1; min-height: 0; max-height: none; border: 1px solid var(--gold); }
+#app.wide .sheet .body { flex: 1; min-height: 0; }
+#app.wide #dock { top: 0; bottom: 0; left: 0; right: 0; display: block; pointer-events: none; }
+#app.wide #dock > * { position: absolute; pointer-events: auto; }
+#app.wide #dock .foot { left: var(--panel-x); width: var(--panel-w); bottom: 6px; display: flex; flex-direction: column; gap: 5px; }
+#app.wide #dock .ctl { flex-direction: row; }
+#app.wide #dock .ctl > button.go, #app.wide #dock .ctl > .left { flex: 1; }
+#app.wide #dock .rivals { left: var(--side-x); width: var(--side-w); top: 12px; max-width: none; flex-direction: column; }
+#app.wide #dock .rivals > span { min-height: 48px; }
+#app.wide #screen { left: var(--panel-x); width: var(--panel-w); right: auto; }
+#app.wide .page.low { max-height: 100%; }
+/* Nine towers do not fit one row of the column, so the tray wraps. */
+#app.wide .tray { height: auto; }
+#app.wide .tray .slots { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: visible; }
+#app.wide .tray .slot { min-height: 66px; }

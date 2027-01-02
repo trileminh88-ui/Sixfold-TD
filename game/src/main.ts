@@ -133,14 +133,16 @@ function infoHtml(g: E.Game, wave: number) {
 
 function topHtml(g: E.Game) {
   const w = E.waveOf(g), next = g.wave < E.totalWaves(g) ? E.waveOf(g, g.wave + 1) : null;
-  return `<div class="chips"><span><small>${T('Đợt', 'Wave')}</small><b class="gold">${g.wave}/${E.totalWaves(g)}</b></span>
+  const own = `<span class="own" role="group" aria-label="${T('Nguyên tố đang sở hữu', 'Elements you own')}">${ELEMENTS.map((e) => `<i class="${g.levels[e] ? '' : 'none'}">${icon(e)}<b>${g.levels[e] || '–'}</b></i>`).join('')}</span>`;
+  const chips = `<div class="chips"><span><small>${T('Đợt', 'Wave')}</small><b class="gold">${g.wave}/${E.totalWaves(g)}</b></span>
     <span><small>${T('Mạng', 'Lives')}</small><b>${g.lives}</b></span>
     <span><small>${T('Vàng', 'Gold')} · ${T('lãi', 'rate')} ${Math.round(E.interestRate(g) * 100)}%</small><b>${g.gold}</b></span>
-    <span class="own" role="group" aria-label="${T('Nguyên tố đang sở hữu', 'Elements you own')}">${ELEMENTS.map((e) => `<i class="${g.levels[e] ? '' : 'none'}">${icon(e)}<b>${g.levels[e] || '–'}</b></i>`).join('')}</span>
-    <button data-act="help" class="help" aria-label="${T('Cách chơi', 'How to play')}" aria-pressed="${help}">?</button></div>
-    <div class="strip"><button data-act="info:now" class="now" style="border-color:${colorOf(w.armor)}"><span>${armorTag(w.armor)} ⓘ</span><span class="dmg">${damageLine(w.armor)}</span>${w.trait ? `<span class="trait">${TRAIT_INFO[w.trait][lang]}</span>` : ''}</button>
+    ${isWide() ? '' : own}
+    <button data-act="help" class="help" aria-label="${T('Cách chơi', 'How to play')}" aria-pressed="${help}">?</button></div>`;
+  const rest = `<div class="strip"><button data-act="info:now" class="now" style="border-color:${colorOf(w.armor)}"><span>${armorTag(w.armor)} ⓘ</span><span class="dmg">${damageLine(w.armor)}</span>${w.trait ? `<span class="trait">${TRAIT_INFO[w.trait][lang]}</span>` : ''}</button>
     ${next ? `<button data-act="info:next" class="next"><small>${T('Tiếp', 'Next')} ${g.wave + 1}</small>${armorTag(next.armor)}<span>${next.trait ? TRAIT_INFO[next.trait][lang] : ''}</span></button>` : ''}</div>
     ${info && (info === 'now' || next) ? infoHtml(g, g.wave + (info === 'next' ? 1 : 0)) : toast ? `<div class="card toast"><h3>${toast.title}</h3><p>${toast.text}</p></div>` : ''}`;
+  return isWide() ? `${chips}<div class="head">${own}${rest}${noteHtml()}</div>` : chips + rest + noteHtml();
 }
 
 /** Notices that appear by themselves for a few seconds; the game keeps running. */
@@ -180,7 +182,9 @@ function dockHtml(g: E.Game) {
   const next = !g.config.race ? `<button class="icon" data-act="pause" aria-label="${T('Tạm dừng', 'Pause')}" aria-pressed="${paused}">${paused ? '▶' : '❚❚'}</button><button class="icon" data-act="speed" aria-label="${T('Tốc độ', 'Speed')}">${speed}×</button>${main}`
     : wait ? `<span class="left">${T('Đợt', 'Wave')} ${MP.race.room!.wave}<small>${T('ra sau', 'in')} ${wait}s</small></span>`
       : `<span class="left">${T('Đợt', 'Wave')} ${g.wave}<small>${T('còn', 'left')} ${g.toSpawn + g.creeps.filter((c) => !c.boss && !c.decoy).length} ${T('quái', 'creeps')}</small></span>`;
-  return `${g.config.race ? MP.rivalsHtml(T) : ''}${calls}<div class="ctl">${next}<button data-act="build" class="build" aria-pressed="${building}">${T('Xây', 'Build')}</button></div>`;
+  const rivals = g.config.race ? MP.rivalsHtml(T) : '';
+  if (isWide()) return `${rivals}<div class="foot">${calls}<div class="ctl">${next}</div></div>`;
+  return `${rivals}${calls}<div class="ctl">${next}<button data-act="build" class="build" aria-pressed="${building}">${T('Xây', 'Build')}</button></div>`;
 }
 
 function trayHtml(g: E.Game) {
@@ -250,18 +254,19 @@ function helpHtml(g: E.Game) {
   const head = `<header>${helpTabs()}<button data-act="help" class="x" aria-label="${T('Đóng', 'Close')}">✕</button></header>`;
   if (helpTab === 'towers') return `<div class="sheet lookup">${head}<div class="body">${findHtml()}</div></div>`;
   return `<div class="sheet">${head}<div class="body">
-    <p>${T('Bấm Xây, chọn trụ rồi chạm ô cỏ. Chạm trụ đã xây để nâng cấp hoặc bán. Đừng để quái đi hết đường.', 'Press Build, pick a tower and tap a grass cell. Tap a built tower to upgrade or sell it. Do not let creeps reach the end.')}</p>
+    <p>${isWide() ? '' : T('Bấm Xây. ', 'Press Build. ')}${T('Chọn trụ rồi chạm ô cỏ. Chạm trụ đã xây để nâng cấp hoặc bán. Đừng để quái đi hết đường.', 'Pick a tower and tap a grass cell. Tap a built tower to upgrade or sell it. Do not let creeps reach the end.')}</p>
     <p>${T('Khắc chế, bắn đau gấp đôi', 'Each element deals double damage to the next')}:<br>${ELEMENTS.map((e) => `<span class="nowrap">${tint(e)} → ${armorName(CYCLE[e].beats)}</span>`).join(' · ')}</p>
     <p class="levels">${T('Đang có', 'You have')}: ${levelsHtml(g)}</p>
     <div class="row">${langButtons()}</div>
     <div class="row">${soundButtons()}</div>
-    <div class="row">${btn('side:right', T('Nút bên phải', 'Buttons right'), { on: !leftHand })}${btn('side:left', T('Nút bên trái', 'Buttons left'), { on: leftHand })}</div>
+    ${isWide() ? '' : `<div class="row">${btn('side:right', T('Nút bên phải', 'Buttons right'), { on: !leftHand })}${btn('side:left', T('Nút bên trái', 'Buttons left'), { on: leftHand })}</div>`}
     <div class="row">${btn('menu', quitAsked ? T('Chạm lần nữa để thoát ván', 'Tap again to quit') : T('Thoát ván', 'Quit game'), { cls: 'danger' })}</div></div></div>`;
 }
 
 function sheetHtml(g: E.Game) {
   if (g.phase !== 'prep' && g.phase !== 'wave') return '';
   const tower = g.towers.find((t) => t.uid === selected);
+  if (isWide()) return trayHtml(g) + (help ? helpHtml(g) : tower ? towerHtml(g, tower) : '');
   return help ? helpHtml(g) : tower ? towerHtml(g, tower) : building ? trayHtml(g) : '';
 }
 
@@ -575,15 +580,33 @@ function drawTower(t: E.Tower, cell: number) {
 
 const TRAIT_MARK: Record<Trait, string> = { revive: '+', shield: '', fast: '»', heal: '♥', decoy: '?' };
 
-// keep in step with the same query in style.css
+// Held sideways (tablet, desktop): the map on the left, a side column for the tray and sheets.
 const wideScreen = matchMedia('(orientation: landscape) and (min-width: 900px) and (min-height: 600px)');
+const isWide = () => wideScreen.matches && !!game && game.phase !== 'won' && game.phase !== 'lost';
+
+/** Places the columns of the wide layout and returns the width of the map. */
+function columns(room: number) {
+  const gap = 8, side = game!.config.race ? (app.clientWidth >= 1180 ? 250 : 180) : 0;
+  const byHeight = Math.floor((room * E.COLS) / (E.ROWS + SKY_CELLS));
+  const panel = Math.min(390, Math.max(320, app.clientWidth - side - byHeight - 3 * gap));
+  const w = Math.min(byHeight, app.clientWidth - side - panel - 3 * gap);
+  const x = Math.max(0, Math.floor((app.clientWidth - (side ? side + gap : 0) - w - gap - panel) / 2));
+  const mapX = x + (side ? side + gap : 0);
+  const set = (name: string, px: number) => app.style.setProperty(name, `${px}px`);
+  set('--side-x', x); set('--side-w', side); set('--map-x', mapX); set('--map-w', w); set('--panel-x', mapX + w + gap); set('--panel-w', panel);
+  set('--head-h', (ui.top.querySelector('.head')?.getBoundingClientRect().bottom ?? 0) + 6);
+  set('--foot-h', (ui.dock.querySelector<HTMLElement>('.foot')?.offsetHeight ?? 0) + 12);
+  return { w, mapX };
+}
 
 function draw() {
   // The board takes the whole screen below the chips; the controls float over its lower edge.
   const ratio = window.devicePixelRatio || 1;
-  const top = game ? ui.top.querySelector('.strip')?.getBoundingClientRect().bottom ?? 0 : 0;
-  const room = app.clientHeight - top - 4;
-  const w = Math.floor(Math.min(app.clientWidth, (room * E.COLS) / (E.ROWS + SKY_CELLS)));
+  const aside = isWide();
+  const top = game && !aside ? ui.top.querySelector('.strip')?.getBoundingClientRect().bottom ?? 0 : 0;
+  const room = app.clientHeight - top - (aside ? 8 : 4);
+  const cols = aside ? columns(room) : null;
+  const w = cols ? cols.w : Math.floor(Math.min(app.clientWidth, (room * E.COLS) / (E.ROWS + SKY_CELLS)));
   const cell = w / E.COLS;
   // on a tall phone the scenery carries on below the map, down to the bottom of the screen
   const boardH = cell * (E.ROWS + SKY_CELLS), fullH = game ? Math.max(boardH, room) : boardH;
@@ -596,15 +619,13 @@ function draw() {
   // If a sheet would hide the chosen tower, the board slides up.
   const chosenTower = game?.towers.find((t) => t.uid === selected);
   const sheet = ui.sheet.firstElementChild;
-  const aside = wideScreen.matches; // the sheet is a side panel, on the side away from the tower
-  ui.sheet.classList.toggle('left', aside && !!chosenTower && chosenTower.x >= E.COLS / 2);
   const hidden = chosenTower && sheet && !moving && !aside ? top + (chosenTower.y + 4 + SKY_CELLS) * cell - sheet.getBoundingClientRect().top : 0;
   // With the build tray open (or on a short screen) it also slides up so the buttons never cover the bottom lane.
-  const dock = !sheet || sheet.classList.contains('tray') ? ui.dock.firstElementChild : null;
+  const dock = !aside && (!sheet || sheet.classList.contains('tray')) ? ui.dock.firstElementChild : null;
   const edge = app.getBoundingClientRect().left + (app.clientWidth - w) / 2;
   const box = dock ? ui.dock.getBoundingClientRect() : null;
   const covered = game && box && box.left < edge + w && box.right > edge ? top + 4 + boardH - box.top : 0;
-  canvas.style.left = `${(app.clientWidth - w) / 2}px`;
+  canvas.style.left = `${cols ? cols.mapX : (app.clientWidth - w) / 2}px`;
   canvas.style.top = `${top + 4 - Math.max(0, hidden, covered)}px`;
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.fillStyle = '#17120e';
@@ -770,13 +791,14 @@ function frame(now: number) {
   canvas.style.touchAction = armed || moving ? 'none' : 'manipulation';
   const screen = screenHtml();
   const inMatch = game && game.phase !== 'won' && game.phase !== 'lost';
-  show(ui.top, inMatch ? topHtml(game!) + noteHtml() : '');
+  show(ui.top, inMatch ? topHtml(game!) : '');
   // The list is not rebuilt under a finger that is dragging from it.
   if (!drag) show(ui.sheet, inMatch ? sheetHtml(game!) : '');
   const open = ui.sheet.firstElementChild;
+  app.classList.toggle('wide', isWide());
   ui.dock.className = leftHand ? 'left' : '';
-  show(ui.dock, inMatch && game!.phase !== 'pick' && (!open || open.classList.contains('note') || open.classList.contains('tray') || open.classList.contains('bar')) ? dockHtml(game!) : '');
-  ui.dock.style.bottom = open && !wideScreen.matches ? `${ui.sheet.offsetHeight + 8}px` : '';
+  show(ui.dock, inMatch && game!.phase !== 'pick' && (isWide() || !open || open.classList.contains('note') || open.classList.contains('tray') || open.classList.contains('bar')) ? dockHtml(game!) : '');
+  ui.dock.style.bottom = open && !isWide() ? `${ui.sheet.offsetHeight + 8}px` : '';
   show(ui.screen, screen);
   // typed text survives a redraw of the screen
   for (const el of ui.screen.querySelectorAll<HTMLInputElement>('input[data-field]')) {
