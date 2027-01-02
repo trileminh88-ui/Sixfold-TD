@@ -134,7 +134,7 @@ let info: 'now' | 'next' | null = null; // the wave explanation card
 let choice: string | null = null; // upgrade highlighted in the tree
 let boughtAt = 0; // when the button last upgraded
 let tappedAt = 0; // when a branch was last tapped, to tell a double tap
-const DOUBLE_TAP = 350;
+const DOUBLE_TAP = 500;
 let quitAsked = false;
 let sellAsked = false;
 let leftHand = false;
@@ -168,9 +168,9 @@ function topHtml(g: E.Game) {
   const own = know
     ? `<span class="cell own" role="group" aria-label="${T('Nguyên tố đang sở hữu', 'Elements you own')}">${ELEMENTS.map((e) => `<i class="${g.levels[e] ? '' : 'none'}">${icon(e)}<b>${g.levels[e] || '–'}</b></i>`).join('')}</span>`
     : `<span class="cell"><small>${T('Hệ sau', 'Element after')}</small><b>${mk('wave')}${Math.ceil(g.wave / RULES.pickEvery) * RULES.pickEvery}</b></span>`;
-  const counts = `<span class="cell"><b class="gold">${mk('wave')}${g.wave}/${E.totalWaves(g)}</b></span>
-    <span class="cell"><b>${mk('lives')}${g.lives}</b></span>
-    <span class="cell"><b>${mk('gold')}${g.gold}</b><small>${T('lãi', 'rate')} +${Math.round(E.interestRate(g) * 100)}%</small></span>
+  const counts = `<span class="cell top"><b class="gold">${mk('wave')}${g.wave}/${E.totalWaves(g)}</b></span>
+    <span class="cell top"><b>${mk('lives')}${g.lives}</b></span>
+    <span class="cell top"><b>${mk('gold')}${g.gold}</b><small aria-label="${T('lãi', 'rate')} ${Math.round(E.interestRate(g) * 100)}%">+${Math.round(E.interestRate(g) * 100)}%</small></span>
     <button data-act="help" class="cell help" aria-label="${T('Cách chơi', 'How to play')}" aria-pressed="${help}">?</button>`;
   const trait = (t?: Trait) => (t ? T(...TRAIT_SHORT[t]) : '');
   const armorWord = (a: Armor) => armorName(a);
@@ -426,6 +426,24 @@ function screenHtml() {
   return '';
 }
 
+/** One tap shows the branch; a double tap upgrades without reaching for the button. */
+function choose(id: string, at: number) {
+  const twice = choice === id && at - tappedAt < DOUBLE_TAP;
+  tappedAt = at;
+  sellAsked = false;
+  if (twice && game && selected !== null && E.apply(game, { t: 'upgrade', uid: selected, id })) choice = null;
+  else choice = id;
+}
+
+// A branch is picked from the pointer itself: phones do not always send a click for the second tap.
+let branchDown: { id: number; x: number; y: number } | null = null;
+app.addEventListener('pointerdown', (ev) => { branchDown = (ev.target as HTMLElement).closest('button.node') ? { id: ev.pointerId, x: ev.clientX, y: ev.clientY } : null; });
+app.addEventListener('pointerup', (ev) => {
+  const el = (ev.target as HTMLElement).closest<HTMLElement>('button.node'), down = branchDown;
+  branchDown = null;
+  if (el && down?.id === ev.pointerId && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) < 14) choose(el.dataset.act!.split(':')[1], ev.timeStamp);
+});
+
 const deselect = () => { selected = null; moving = false; choice = null; sellAsked = false; };
 
 app.addEventListener('click', (ev) => {
@@ -510,13 +528,8 @@ app.addEventListener('click', (ev) => {
   else if (act === 'close') deselect();
   else if (act === 'move') moving = !moving;
   else if (!g) return;
-  else if (act === 'choose') {
-    // One tap shows the branch; a double tap upgrades without reaching for the button.
-    const now = performance.now(), twice = choice === arg && now - tappedAt < DOUBLE_TAP;
-    tappedAt = now;
-    if (twice && selected !== null && E.apply(g, { t: 'upgrade', uid: selected, id: arg })) choice = null;
-    else choice = arg;
-  }
+  // Fingers and mice are handled on the lift below; this covers the keyboard.
+  else if (act === 'choose') { if (ev.detail === 0) choose(arg, ev.timeStamp); }
   else if (act === 'upgrade') {
     const tower = g.towers.find((t) => t.uid === selected);
     const only = tower ? E.optionsFor(g, tower.id) : [];

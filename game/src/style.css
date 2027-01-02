@@ -48,6 +48,9 @@ button.go .mk, button.danger .mk, .sheet .acts button.up .mk { fill: currentColo
 .hud .cell.help { position: relative; font-size: 14px; font-weight: 700; }
 .hud > .cell.help { grid-column: 4; grid-row: 1 / span 2; height: 100%; }
 .chips.hud > .cell.help { grid-row: 1; }
+/* Wave, lives and gold sit on one line each, so the HUD takes less of the board. */
+.hud .cell.top, .chips.hud > .cell.top { flex-direction: row; gap: 5px; height: 28px; }
+.chips.hud > .cell.help { min-height: 28px; height: 28px; }
 .score { font-size: 17px; }
 .legend { color: var(--dim); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; }
