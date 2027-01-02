@@ -117,6 +117,8 @@ export class RaceRoom {
       if (typeof p === 'string') return ws.send(JSON.stringify({ t: 'refused', why: p }));
       ws.serializeAttachment({ id: p.id });
       ws.send(JSON.stringify({ t: 'welcome', you: p.id, token: p.token, seed: room.phase === 'lobby' ? undefined : room.seed }));
+      // a page that was reloaded rebuilds its board from its own commands; one that only lost the link ignores this
+      if (room.phase !== 'lobby') ws.send(JSON.stringify(R.resume(room, p.id, (await this.ctx.storage.get(`log:${p.id}`)) ?? [], now)));
     } else if (me === undefined) return;
     else if (m.t === 'look') {
       ws.serializeAttachment({ id: me, watch: !!m.on });

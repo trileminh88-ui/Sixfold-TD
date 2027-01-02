@@ -24,6 +24,8 @@ export interface Player {
   wave: number; cleared: number; lives: number; gold: number;
   towers: [string, number, number][];
   out: boolean; outAt: number;
+  /** Board clock at the last report, and when it came: what a reloaded page rebuilds from. */
+  ticks?: number; seenAt?: number;
 }
 export interface Room {
   code: string; phase: 'lobby' | 'race' | 'done';
@@ -33,6 +35,8 @@ export interface Room {
   banned?: string[];
   /** The wave scheduled or running, and when it starts. */
   wave: number; waveAt: number;
+  /** When each wave was or will be started, first wave first. */
+  starts?: number[];
 }
 
 export const newRoom = (code: string): Room => ({
@@ -115,6 +119,7 @@ export function start(r: Room, id: number, seed: number, now: number): boolean {
   r.seed = seed;
   r.wave = 1;
   r.waveAt = now + FIRST_WAVE_MS;
+  r.starts = [r.waveAt];
   return true;
 }
 
@@ -127,6 +132,8 @@ export function report(r: Room, id: number, m: Record<string, unknown>, now: num
   p.wave = int(m.wave, p.wave, r.wave + 1);
   p.lives = int(m.lives, 0, p.lives + 2);
   p.gold = int(m.gold, 0, 1_000_000);
+  p.ticks = int(m.ticks, 0, 10_000_000);
+  p.seenAt = now;
   if (Array.isArray(m.towers)) p.towers = m.towers.slice(0, 200).map((t) => [String(t?.[0]).slice(0, 12), int(t?.[1], 0, 63), int(t?.[2], 0, 63)]);
   if (p.lives === 0) { p.out = true; p.outAt = now; finish(r); }
 }
@@ -139,6 +146,7 @@ export function cleared(r: Room, id: number, wave: number, now: number) {
   if (wave === r.wave && wave < WAVES[r.settings.length]) {
     r.wave++;
     r.waveAt = now + (wave % 5 === 0 ? BREAK_MS : COUNTDOWN_MS[r.settings.difficulty]);
+    (r.starts ??= [])[r.wave - 1] = r.waveAt;
   }
   finish(r);
 }
@@ -153,10 +161,21 @@ function finish(r: Room) {
 export const ranking = (r: Room) => [...r.players].sort((a, b) =>
   Number(a.out) - Number(b.out) || (a.out ? b.cleared - a.cleared || b.outAt - a.outAt : b.lives - a.lives || b.gold - a.gold)).map((p) => p.id);
 
+/** What a reloaded page needs to carry its board on. Times are relative to its last report. */
+export function resume(r: Room, id: number, log: Entry[], now: number) {
+  const p = r.players.find((x) => x.id === id)!;
+  const seen = p.seenAt ?? r.starts?.[0] ?? now;
+  return {
+    t: 'resume' as const, seed: r.seed, settings: r.settings, log,
+    ticks: Math.max(p.ticks ?? 0, log.at(-1)?.tick ?? 0), away: Math.max(0, now - seen),
+    starts: (r.starts ?? []).map((s) => s - seen), cleared: p.cleared, out: p.out,
+  };
+}
+
 /** What everyone may see: no tokens. */
 export const view = (r: Room, now: number) => ({
   t: 'room' as const, code: r.code, phase: r.phase, host: r.host, settings: r.settings, wave: r.wave, waveIn: Math.max(0, r.waveAt - now),
-  players: r.players.map(({ token: _, offlineAt, outAt: __, ...p }) => ({ ...p, online: offlineAt === null })),
+  players: r.players.map(({ token: _, offlineAt, outAt: __, ticks: ___, seenAt: ____, ...p }) => ({ ...p, online: offlineAt === null })),
   ranking: r.phase === 'done' ? ranking(r) : undefined,
 });
 

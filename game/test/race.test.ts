@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../src/engine.ts';
+import { RULES } from '../src/data.ts';
 
 const race = (player = 1) => E.createGame({ seed: 11, player, race: true, randomElements: true, randomWaves: true });
 const run = (g: E.Game, ticks: number) => { for (let i = 0; i < ticks && E.active(g); i++) E.step(g); };
@@ -73,4 +74,20 @@ test('a watcher who gets the log in pieces sees the same board', () => {
   next = E.follow(w, g.log, next, g.ticks);
   assert.equal(next, g.log.length);
   assert.equal(E.fingerprint(w), E.fingerprint(g));
+});
+
+test('a reloaded page rebuilds the same board from its own commands', () => {
+  const config = { difficulty: 'normal', seed: 11, randomElements: true, randomWaves: true, race: true } as const;
+  const live = E.createGame(config);
+  E.apply(live, { t: 'start' });
+  for (let i = 0; i < 300; i++) E.step(live);
+  const log = live.log.slice(), ticks = live.ticks;
+  // the page goes away for 20 seconds; the second wave falls due after 5 of them
+  const back = E.createGame(config);
+  E.rejoin(back, log, ticks, 20_000, [-10_000, 5_000]);
+  for (let i = 0; i < Math.floor(20 / RULES.tick); i++) {
+    if (i === Math.ceil(5 / RULES.tick)) E.apply(live, { t: 'start' });
+    E.step(live);
+  }
+  assert.equal(E.fingerprint(back), E.fingerprint(live));
 });

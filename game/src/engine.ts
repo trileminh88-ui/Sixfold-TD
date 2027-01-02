@@ -362,6 +362,18 @@ export function follow(g: Game, log: Game['log'], next: number, until: number): 
   }
 }
 
+/** Bring a fresh board back to where a reloaded page left it: its own commands up to `ticks`, then
+ * the `away` milliseconds since, starting each wave that fell due (`starts`, ms after the page was last seen). */
+export function rejoin(g: Game, log: Game['log'], ticks: number, away: number, starts: number[]) {
+  follow(g, log, 0, ticks);
+  const step_ms = RULES.tick * 1000, steps = Math.floor(Math.min(away, 600_000) / step_ms);
+  const called = () => (g.phase === 'wave' ? g.wave : g.wave - 1);
+  for (let i = 0; i <= steps; i++) {
+    while (called() < starts.length && starts[called()] <= i * step_ms && g.phase !== 'won' && apply(g, { t: 'start' })) { /* due */ }
+    if (i < steps) step(g);
+  }
+}
+
 /** Short fingerprint of everything that matters, for comparing two devices. */
 export function fingerprint(g: Game): string {
   const text = JSON.stringify([g.ticks, g.wave, g.phase, g.gold, g.lives, g.rng, g.levels, g.towers.map((t) => [t.id, t.x, t.y]), g.creeps.map((c) => [c.uid, Math.round(c.hp), Math.round(c.dist * 1000)])]);

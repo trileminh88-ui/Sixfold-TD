@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 // Browser front end: draws the engine state and turns taps into commands. Art here is temporary.
+import { COUNTDOWN_MS } from '../server/room.ts';
 import { CYCLE, DIFFICULTY, ELEMENTS, ELEMENT_INFO, LENGTHS, RULES, TRAIT_INFO, type Armor, type Attack, type Difficulty, type Element, type LeakRule, type Length, type Trait } from './data.ts';
 import * as E from './engine.ts';
 import * as MP from './race.ts';
@@ -103,6 +104,7 @@ const langButtons = () => btn('lang:vi', 'Tiếng Việt', { on: lang === 'vi' }
 let building = false; // the build tray
 let help = false;
 let helpTab: 'guide' | 'towers' = 'guide';
+let lobbyHelp = false; // the "?" page over the screens outside a match
 let finding: Element[] = []; // elements picked in the tower guide, oldest first
 let info: 'now' | 'next' | null = null; // the wave explanation card
 let choice: string | null = null; // upgrade highlighted in the tree
@@ -276,6 +278,22 @@ function watchTopHtml(g: E.Game) {
   return `<div class="strip watching"><div class="card"><b>${T('Đợt', 'Wave')} ${g.wave}/${E.totalWaves(g)}</b><small>${armorTag(w.armor)}</small></div><div class="card"><b>${T('Sân của', 'Board of')} ${MP.watchedName()}</b><small>♥ ${g.lives} · ${g.gold} ${T('vàng', 'gold')}</small></div></div>`;
 }
 
+/** "?" outside a match: how a race works, and the tower guide. */
+function lobbyHelpHtml() {
+  const head = `<div class="head"><div class="grow">${helpTabs()}</div><button data-act="mphelp" class="sx-icon" aria-label="${T('Đóng', 'Close')}">✕</button></div>`;
+  if (helpTab === 'towers') return `<div class="page col help">${head}<div class="lookup">${findHtml()}</div></div>`;
+  const wait = (d: Difficulty) => `${DIFFICULTY[d][lang]} ${COUNTDOWN_MS[d] / 1000}s`;
+  return `<div class="page col help">${head}
+    <h2>${T('Đua nhiều người', 'Racing')}</h2>
+    <p>${T('2 đến 8 người, mỗi người một sân giống nhau, cùng đợt quái.', '2 to 8 players, each on the same board against the same waves.')}</p>
+    <p>${T('Đợt tự chạy, không tạm dừng. Ai dọn sạch đợt trước thì đếm ngược cho cả phòng', 'Waves run by themselves, with no pause. The first to clear one starts a countdown for everyone')} (${(['easy', 'normal', 'hard'] as Difficulty[]).map(wait).join(', ')}). ${T('Sau mỗi 5 đợt nghỉ 30 giây.', 'A 30 second break follows every fifth wave.')}</p>
+    <p>${T('Hết mạng là thua. Người còn trụ lại xếp theo mạng, rồi vàng.', 'No lives left and you are out. Survivors are ranked by lives, then gold.')}</p>
+    <p>${T('Rớt mạng hay tải lại trang: vào lại trong 2 phút, sân vẫn chạy.', 'Lost the link or reloaded? Come back within 2 minutes; your board keeps running.')}</p>
+    <h2>${T('Xây trụ', 'Building')}</h2>
+    <p>${T('Chọn trụ rồi chạm ô cỏ. Chạm trụ đã xây để nâng cấp hoặc bán.', 'Pick a tower and tap a grass cell. Tap a built tower to upgrade or sell it.')}</p>
+    <p>${T('Khắc chế, bắn đau gấp đôi', 'Each element deals double damage to the next')}:<br>${ELEMENTS.map((e) => `<span class="nowrap">${tint(e)} → ${armorName(CYCLE[e].beats)}</span>`).join(' · ')}</p></div>`;
+}
+
 /** Start, element pick and end screens. */
 function screenHtml() {
   const g = game;
@@ -285,6 +303,7 @@ function screenHtml() {
   }
   if (MP.spectating()) return '';
   if (!MP.inRace() && (MP.race.room || (!g && MP.race.screen !== 'solo'))) {
+    if (lobbyHelp) return lobbyHelpHtml();
     return MP.lobbyHtml(T, btn, {
       lang,
       lengths: (Object.keys(LENGTHS) as Length[]).map((l) => [l, LENGTHS[l][lang]]),
@@ -365,7 +384,8 @@ app.addEventListener('click', (ev) => {
     else if (arg === 'open') mp.openOnly = !mp.openOnly;
     else if (arg === 'prev') mp.page--;
     else if (arg === 'next') mp.page++;
-  } else if (act === 'mpkick') MP.kick(Number(arg));
+  } else if (act === 'mphelp') lobbyHelp = !lobbyHelp;
+  else if (act === 'mpkick') MP.kick(Number(arg));
   else if (act === 'mpwatch') MP.watch(arg);
   else if (act === 'mpsee') { MP.look(Number(arg)); armed = null; drag = null; building = false; help = false; info = null; deselect(); }
   else if (act === 'mpgo') { MP.race.code = arg; MP.enter(); }
@@ -418,7 +438,8 @@ app.addEventListener('input', (ev) => {
   if (el.dataset.field === 'name') MP.setName(el.value);
   else if (el.dataset.field === 'code') MP.race.code = el.value.toUpperCase();
 });
-MP.begin((g) => { game = g; speed = 1; reset(); });
+MP.begin((g) => { game = g; speed = 1; lobbyHelp = false; reset(); });
+MP.recover();
 
 function reset() {
   deselect();
