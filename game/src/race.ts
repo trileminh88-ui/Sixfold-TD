@@ -271,25 +271,30 @@ export function rivalsHtml(t: T) {
     `<button data-act="mpsee:${p.id}" class="rival${p.out ? ' out' : ''}"><b>${esc(p.name)}</b><small>${p.out ? t('thua', 'out') : `♥ ${p.lives} · ${t('đợt', 'w')} ${p.wave}`}${p.online ? '' : ` · ${t('mất mạng', 'offline')}`}</small></button>`).join('')}</div>`;
 }
 
-const COLORS = ['water', 'fire', 'nature', 'light', 'dark', 'earth', 'water', 'fire'];
-/** Under a watched board: whose it is to see next, and the way out. */
-export function watchHtml(t: T) {
+const COLORS = ['water', 'fire', 'nature', 'light', 'dark', 'earth', 'cannon', 'arrow'];
+const color = (i: number) => (i < 6 ? `var(--el-${COLORS[i]})` : `var(--tw-${COLORS[i]})`);
+/** Under a watched board (beside it when wide): whose it is to see next, and the way out. */
+export function watchHtml(t: T, wide: boolean) {
   const room = race.room!;
-  return `<div class="watch"><nav>${room.players.filter((p) => p.id !== race.you).map((p) => {
-    const i = room.players.indexOf(p);
-    return `<button data-act="mpsee:${p.id}" aria-pressed="${p.id === race.watching}" class="${p.out ? 'out' : ''}"><i style="background:var(--el-${COLORS[i]})"></i><span>${esc(p.name)}</span><small>${p.out ? t('thua', 'out') : `♥ ${p.lives}`}</small></button>`;
-  }).join('')}</nav><button data-act="${race.watcher ? 'mp:leave' : 'mpsee:0'}" class="wide">${race.watcher ? t('Rời trận', 'Stop watching') : t('Về sân của tôi', 'Back to my board')}</button></div>`;
+  return `<div class="sx-watch"><nav class="sx-watch-list${wide ? ' sx-watch-list--rows' : ''}">${room.players.map((p, i) => {
+    const me = p.id === race.you;
+    return `<button data-act="mpsee:${me ? 0 : p.id}" aria-pressed="${p.id === race.watching}" class="sx-watch-player${p.out ? ' sx-watch-player--out' : ''}"><b style="background:${color(i)}">${esc(Array.from(p.name)[0]?.toUpperCase() ?? '')}</b><span>${me ? t('Bạn', 'You') : esc(p.name)} ${p.out ? t('thua', 'out') : `♥ ${p.lives}`}</span><i>${p.out ? `${t('đợt', 'wave')} ${p.wave}` : `${p.gold} ${t('vàng', 'gold')}`}</i></button>`;
+  }).join('')}</nav><button data-act="${race.watcher ? 'mp:leave' : 'mpsee:0'}" class="sx-watch-back">${race.watcher ? t('Rời trận', 'Stop watching') : t('Về sân của tôi', 'Back to my board')}</button></div>`;
 }
 export const watchedName = () => esc(race.room?.players.find((p) => p.id === race.watching)?.name ?? '');
 
 export function resultHtml(t: T) {
-  const room = race.room!;
+  const room = race.room!, done = room.phase === 'done';
   const ids = room.ranking ?? standing(room).map((p) => p.id);
+  const mine = ids.indexOf(race.you) + 1;
+  const winner = room.players.find((p) => p.id === ids[0]);
+  const title = !done ? t('Đang chờ người khác', 'Waiting for the others') : winner?.id === race.you ? t('Bạn thắng', 'You win') : `${esc(winner?.name ?? '')} ${t('thắng', 'wins')}`;
   const rows = ids.map((id, i) => {
-    const p = room.players.find((x) => x.id === id)!;
-    return `<li class="${id === race.you ? 'me-row' : ''}"><span>${i + 1}. ${esc(p.name)}${race.doubt.includes(id) ? ` <small class="doubt">⚠ ${t('chưa khớp', 'not verified')}</small>` : ''}</span><span>${p.out ? `${t('qua', 'cleared')} ${p.cleared} ${t('đợt', 'waves')}` : `♥ ${p.lives} · ${p.gold} ${t('vàng', 'gold')}`}</span></li>`;
+    const at = room.players.findIndex((x) => x.id === id), p = room.players[at];
+    const fate = p.out ? `${t('Bị loại ở đợt', 'Out on wave')} ${p.wave}` : done ? `${t('Sống hết', 'Survived')} ${p.cleared} ${t('đợt', 'waves')} · ${p.lives} ${t('mạng', 'lives')}` : `${t('Đợt', 'Wave')} ${p.wave} · ${p.lives} ${t('mạng', 'lives')}`;
+    return `<li class="sx-item${id === race.you ? ' sx-item--me' : ''}"><b class="sx-rank">${i + 1}</b><span class="sx-dot sx-dot--lg" style="background:${color(at)}"></span><span class="sx-grow">${esc(p.name)}${id === race.you ? ` (${t('bạn', 'you')})` : ''}${race.doubt.includes(id) ? ` <small class="doubt">⚠ ${t('chưa khớp', 'not verified')}</small>` : ''}</span><small>${fate}</small></li>`;
   }).join('');
-  return `<h2>${room.phase === 'done' ? t('Kết quả', 'Results') : t('Đang chờ người khác', 'Waiting for the others')}</h2><ol class="board">${rows}</ol>`;
+  return `<h1>${title}</h1>${mine ? `<p class="dim">${t('Bạn đứng thứ', 'You are')} ${mine} ${t('trên', 'of')} ${ids.length}</p>` : ''}<ol class="sx-board">${rows}</ol>`;
 }
 
 const ERRORS: Record<Exclude<typeof race.error, ''>, [string, string]> = {
@@ -315,12 +320,12 @@ const PAGE = 5;
 const elementsName = (t: T, e: Settings['elements']) => (e === 'same' ? t('bốc giống nhau', 'same rolls') : t('bốc riêng', 'own rolls'));
 
 function entryHtml(t: T, btn: Btn, bits: Bits) {
-  return `<div class="page col"><div class="head end">${help(t, btn)}${other(btn, bits.lang)}</div>
+  return `<div class="page col"><div class="sx-row end">${help(t, btn)}${other(btn, bits.lang)}</div>
     <div class="hero">${LOGO}<h1>Sixfold TD</h1><p class="dim">${t('Đua thủ thành, tối đa 8 người', 'Tower defense race, up to 8 players')}</p></div>
     <label>${t('Tên khi chơi', 'Player name')}<input data-field="name" maxlength="16" autocomplete="nickname" placeholder="${t('Ví dụ: Minh', 'Example: Minh')}"></label>
     ${race.code.length === 5 ? `<p class="dim">${t('Bạn được mời vào phòng', 'You are invited to room')} <b>${esc(race.code)}</b></p>` : ''}
     ${btn('mp:sign', t('Chơi ngay (khách)', 'Play now (guest)'), { cls: 'go wide' })}${errorLine(t)}
-    <div class="grow"></div>${btn('mp:solo', t('Chơi đơn', 'Play solo'), { cls: 'wide' })}</div>`;
+    <div class="sx-grow"></div>${btn('mp:solo', t('Chơi đơn', 'Play solo'), { cls: 'wide' })}</div>`;
 }
 
 function lobbyListHtml(t: T, btn: Btn, bits: Bits) {
@@ -331,26 +336,26 @@ function lobbyListHtml(t: T, btn: Btn, bits: Bits) {
   race.page = Math.min(race.page, pages - 1);
   const level = (d: string) => bits.difficulties.find(([k]) => k === d)?.[1] ?? d;
   const row = (r: Listing) => {
-    const words = `<span class="grow"><b>${t('Phòng của', 'Room of')} ${esc(r.host)}</b><small>${level(r.difficulty)} · ${r.live ? `${t('đợt', 'wave')} ${r.wave}` : elementsName(t, r.elements)}</small></span>`;
-    return r.live ? btn(`mpwatch:${r.code}`, `${words}<small>${t('còn', 'left')} ${r.alive}/${r.count}</small><span class="enter">${t('Xem', 'Watch')}</span>`, { cls: 'room' })
-      : btn(`mpgo:${r.code}`, `${words}<b>${r.count}/${r.max}</b><span class="enter">${t('Vào', 'Join')}</span>`, { cls: 'room', off: race.busy || r.count >= r.max });
+    const words = `<span class="sx-grow"><b>${t('Phòng của', 'Room of')} ${esc(r.host)}</b><small>${level(r.difficulty)} · ${r.live ? `${t('đợt', 'wave')} ${r.wave}` : elementsName(t, r.elements)}</small></span>`;
+    return r.live ? btn(`mpwatch:${r.code}`, `${words}<small>${t('còn', 'left')} ${r.alive}/${r.count}</small><span class="sx-go">${t('Xem', 'Watch')}</span>`, { cls: 'room' })
+      : btn(`mpgo:${r.code}`, `${words}<b>${r.count}/${r.max}</b><span class="sx-go">${t('Vào', 'Join')}</span>`, { cls: 'room', off: race.busy || r.count >= r.max });
   };
   const empty = race.tab === 'live' ? t('Chưa có trận nào đang đấu.', 'No race is running.') : t('Chưa có phòng công khai. Tạo một phòng đi.', 'No public rooms yet. Create one.');
-  return `<div class="page col"><img class="scene" src="${sceneUrl}" alt=""><div class="head"><h1 class="grow">${t('Sảnh', 'Lobby')}</h1>${btn('mp:rename', esc(race.name))}${help(t, btn)}${other(btn, bits.lang)}</div>
-    <div class="head">${btn('mp:new', t('Tạo phòng', 'Create room'), { cls: 'go' })}<input class="grow" data-field="code" maxlength="5" autocapitalize="characters" autocomplete="off" aria-label="${t('Nhập mã phòng', 'Room code')}" placeholder="${t('Nhập mã phòng', 'Room code')}">${btn('mp:join', t('Vào', 'Join'), { off: race.busy })}</div>${errorLine(t)}
-    <nav class="tabs">${btn('mptab:waiting', `${t('Đang chờ', 'Waiting')} · ${waiting.length}`, { on: race.tab === 'waiting' })}${btn('mptab:live', `${t('Đang đấu', 'Playing')} · ${live.length}`, { on: race.tab === 'live' })}</nav>
-    <div class="head"><div class="seg grow">${[['all', t('Tất cả', 'All')], ...bits.difficulties].map(([k, label]) => btn(`mplevel:${k}`, label, { on: race.level === k })).join('')}</div>${race.tab === 'waiting' ? btn('mp:open', `${race.openOnly ? '✓ ' : ''}${t('Còn chỗ', 'Open')}`, { on: race.openOnly }) : ''}</div>
-    ${rooms.length ? `<div class="list">${rooms.slice(race.page * PAGE, (race.page + 1) * PAGE).map(row).join('')}</div>` : `<p class="dim">${empty}</p>`}
-    <div class="grow"></div>
-    <div class="head between">${btn('mp:prev', `‹ ${t('Trước', 'Prev')}`, { off: race.page === 0 })}<span class="dim">${t('Trang', 'Page')} ${race.page + 1} / ${pages}</span>${btn('mp:next', `${t('Sau', 'Next')} ›`, { off: race.page >= pages - 1 })}</div>
+  return `<div class="page col"><img class="sx-scene" src="${sceneUrl}" alt=""><div class="sx-row"><h1 class="sx-grow">${t('Sảnh', 'Lobby')}</h1>${btn('mp:rename', esc(race.name))}${help(t, btn)}${other(btn, bits.lang)}</div>
+    <div class="sx-row">${btn('mp:new', t('Tạo phòng', 'Create room'), { cls: 'go' })}<input class="sx-grow" data-field="code" maxlength="5" autocapitalize="characters" autocomplete="off" aria-label="${t('Nhập mã phòng', 'Room code')}" placeholder="${t('Nhập mã phòng', 'Room code')}">${btn('mp:join', t('Vào', 'Join'), { off: race.busy })}</div>${errorLine(t)}
+    <nav class="sx-tabs">${btn('mptab:waiting', `${t('Đang chờ', 'Waiting')} · ${waiting.length}`, { on: race.tab === 'waiting' })}${btn('mptab:live', `${t('Đang đấu', 'Playing')} · ${live.length}`, { on: race.tab === 'live' })}</nav>
+    <div class="sx-row"><div class="sx-seg sx-grow">${[['all', t('Tất cả', 'All')], ...bits.difficulties].map(([k, label]) => btn(`mplevel:${k}`, label, { on: race.level === k })).join('')}</div>${race.tab === 'waiting' ? btn('mp:open', `${race.openOnly ? '✓ ' : ''}${t('Còn chỗ', 'Open')}`, { on: race.openOnly }) : ''}</div>
+    ${rooms.length ? `<div class="sx-list">${rooms.slice(race.page * PAGE, (race.page + 1) * PAGE).map(row).join('')}</div>` : `<p class="dim">${empty}</p>`}
+    <div class="sx-grow"></div>
+    <div class="sx-row between">${btn('mp:prev', `‹ ${t('Trước', 'Prev')}`, { off: race.page === 0 })}<span class="dim">${t('Trang', 'Page')} ${race.page + 1} / ${pages}</span>${btn('mp:next', `${t('Sau', 'Next')} ›`, { off: race.page >= pages - 1 })}</div>
     ${btn('mp:solo', t('Chơi đơn', 'Play solo'), { cls: 'wide' })}</div>`;
 }
 
 function createHtml(t: T, btn: Btn, bits: Bits) {
   const d = race.draft;
   const field = (label: string, key: keyof Settings, list: [string, string][]) =>
-    `<div class="field"><span class="dim">${label}</span><div class="seg">${list.map(([k, text]) => btn(`mpset:${key}=${k}`, text, { on: String(d[key]) === k })).join('')}</div></div>`;
-  return `<div class="page col"><div class="head">${back(t, btn, 'mp:lobby')}<h1 class="grow">${t('Tạo phòng', 'Create room')}</h1>${help(t, btn)}${other(btn, bits.lang)}</div>
+    `<div class="sx-field"><span class="dim">${label}</span><div class="sx-seg">${list.map(([k, text]) => btn(`mpset:${key}=${k}`, text, { on: String(d[key]) === k })).join('')}</div></div>`;
+  return `<div class="page col"><div class="sx-row">${back(t, btn, 'mp:lobby')}<h1 class="sx-grow">${t('Tạo phòng', 'Create room')}</h1>${help(t, btn)}${other(btn, bits.lang)}</div>
     ${field(t('Số người tối đa', 'Players'), 'maxPlayers', [['2', '2'], ['4', '4'], ['6', '6'], ['8', '8']])}
     ${field(t('Độ dài', 'Length'), 'length', bits.lengths)}
     ${field(t('Độ khó', 'Difficulty'), 'difficulty', bits.difficulties)}
@@ -358,7 +363,7 @@ function createHtml(t: T, btn: Btn, bits: Bits) {
     ${field(t('Thứ tự đợt (giống nhau cả phòng)', 'Wave order (same for all)'), 'order', [['random', t('Ngẫu nhiên', 'Random')], ['fixed', t('Cố định', 'Fixed')]])}
     ${field(t('Quái lọt hết đường', 'A creep that gets through'), 'leak', [['remove', t('Biến mất', 'Is gone')], ['loop', t('Đi lại từ đầu', 'Walks again')]])}
     ${field(t('Ai vào được', 'Who can join'), 'public', [['false', t('Có mã', 'With the code')], ['true', t('Công khai', 'Public')]])}
-    ${errorLine(t)}<div class="grow"></div>${btn('mp:create', t('Tạo phòng', 'Create room'), { cls: 'go wide', off: race.busy })}</div>`;
+    ${errorLine(t)}<div class="sx-grow"></div>${btn('mp:create', t('Tạo phòng', 'Create room'), { cls: 'go wide', off: race.busy })}</div>`;
 }
 
 function roomHtml(t: T, btn: Btn, bits: Bits, room: View) {
@@ -369,15 +374,15 @@ function roomHtml(t: T, btn: Btn, bits: Bits, room: View) {
   const ready = room.players.filter((p) => p.id === room.host || p.ready).length;
   const canStart = room.players.filter((p) => p.online).length >= 2 && !room.players.some((p) => p.online && p.id !== room.host && !p.ready);
   const label = (list: [string, string][], k: string) => list.find(([key]) => key === k)?.[1] ?? k;
-  const rows = room.players.map((p, i) => `<li class="${p.id === race.you ? 'me-row' : ''}"><span class="dot lg" style="background:var(--el-${DOTS[i]})"></span><span class="grow">${esc(p.name)}${p.id === race.you ? ` (${t('bạn', 'you')})` : ''}</span><span class="${p.ready && p.id !== room.host ? 'ok' : 'dim'}">${p.id === room.host ? t('Chủ phòng', 'Host') : p.ready ? t('Sẵn sàng', 'Ready') : t('Chưa sẵn sàng', 'Not ready')}</span>${host && p.id !== race.you ? btn(`mpkick:${p.id}`, trash(t('Xóa khỏi phòng', 'Remove from room')) + (race.asked === p.id ? ' ?' : ''), { cls: race.asked === p.id ? 'kick danger' : 'kick' }) : ''}</li>`).join('');
-  const empty = `<li class="empty">${t('Chỗ trống', 'Empty seat')}</li>`.repeat(Math.max(0, s.maxPlayers - room.players.length));
+  const rows = room.players.map((p, i) => `<li class="sx-item${p.id === race.you ? ' sx-item--me' : ''}"><span class="sx-dot sx-dot--lg" style="background:var(--el-${DOTS[i]})"></span><span class="sx-grow">${esc(p.name)}${p.id === race.you ? ` (${t('bạn', 'you')})` : ''}</span><span class="${p.ready && p.id !== room.host ? 'ok' : 'dim'}">${p.id === room.host ? t('Chủ phòng', 'Host') : p.ready ? t('Sẵn sàng', 'Ready') : t('Chưa sẵn sàng', 'Not ready')}</span>${host && p.id !== race.you ? btn(`mpkick:${p.id}`, trash(t('Xóa khỏi phòng', 'Remove from room')) + (race.asked === p.id ? ' ?' : ''), { cls: race.asked === p.id ? 'kick danger' : 'kick' }) : ''}</li>`).join('');
+  const empty = `<li class="sx-item sx-item--empty">${t('Chỗ trống', 'Empty seat')}</li>`.repeat(Math.max(0, s.maxPlayers - room.players.length));
   const go = host
     ? btn('mp:start', canStart ? t('Bắt đầu', 'Start') : room.players.length < 2 ? t('Cần ít nhất 2 người', 'Needs 2 players') : `${t('Chờ mọi người sẵn sàng', 'Waiting for ready')} (${ready}/${room.players.length})`, { cls: 'go wide', off: !canStart })
     : btn('mp:ready', me?.ready ? t('Bỏ sẵn sàng', 'Not ready') : t('Sẵn sàng', 'Ready'), { cls: 'go wide' });
-  return `<div class="page col"><div class="head">${back(t, btn, 'mp:leave')}<h1 class="grow">${t('Phòng của', 'Room of')} ${esc(name)}</h1>${help(t, btn)}${other(btn, bits.lang)}</div>
-    <div class="card head"><div class="grow"><span class="dim">${t('Mã phòng', 'Room code')}</span><b class="code">${room.code}</b></div>${btn('mp:copy', race.copied ? t('Đã chép', 'Copied') : t('Chép liên kết', 'Copy link'))}</div>
+  return `<div class="page col"><div class="sx-row">${back(t, btn, 'mp:leave')}<h1 class="sx-grow">${t('Phòng của', 'Room of')} ${esc(name)}</h1>${help(t, btn)}${other(btn, bits.lang)}</div>
+    <div class="card sx-row"><div class="sx-grow"><span class="dim">${t('Mã phòng', 'Room code')}</span><b class="code">${room.code}</b></div>${btn('mp:copy', race.copied ? t('Đã chép', 'Copied') : t('Chép liên kết', 'Copy link'))}</div>
     <p class="dim">${[label(bits.difficulties, s.difficulty), label(bits.lengths, s.length), elementsName(t, s.elements), s.order === 'fixed' ? t('đợt cố định', 'fixed waves') : t('đợt ngẫu nhiên', 'random waves'), s.leak === 'loop' ? t('quái đi lại', 'leaks walk again') : t('quái lọt biến mất', 'leaks vanish'), s.public ? t('công khai', 'public') : t('có mã', 'code only')].join(' · ')}</p>
-    <ul class="board">${rows}${empty}</ul>${errorLine(t)}<div class="grow"></div>${go}</div>`;
+    <ul class="sx-board">${rows}${empty}</ul>${errorLine(t)}<div class="sx-grow"></div>${go}</div>`;
 }
 
 /** The screen for wherever the player is outside a match. */

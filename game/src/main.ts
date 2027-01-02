@@ -273,14 +273,17 @@ function sheetHtml(g: E.Game) {
 }
 
 /** The strip over a watched board. */
-function watchTopHtml(g: E.Game) {
+function watchTopHtml(g: E.Game, wide: boolean) {
   const w = E.waveOf(g);
-  return `<div class="strip watching"><div class="card"><b>${T('Đợt', 'Wave')} ${g.wave}/${E.totalWaves(g)}</b><small>${armorTag(w.armor)}</small></div><div class="card"><b>${T('Sân của', 'Board of')} ${MP.watchedName()}</b><small>♥ ${g.lives} · ${g.gold} ${T('vàng', 'gold')}</small></div></div>`;
+  const wave = `<b>${T('Đợt', 'Wave')} ${g.wave}/${E.totalWaves(g)}</b><small>${armorTag(w.armor)}</small>`;
+  const whose = `<b>${T('Sân của', 'Board of')} ${MP.watchedName()}</b>`;
+  if (wide) return `<div class="side-head"><div class="card">${wave}</div><div class="card">${whose}<small>♥ ${g.lives} · ${g.gold} ${T('vàng', 'gold')}</small></div></div>`;
+  return `<div class="chips"><span>${wave}</span><span><b>♥ ${g.lives}</b></span><span>${whose}<small>${g.gold} ${T('vàng', 'gold')}</small></span></div>`;
 }
 
 /** "?" outside a match: how a race works, and the tower guide. */
 function lobbyHelpHtml() {
-  const head = `<div class="head"><div class="grow">${helpTabs()}</div><button data-act="mphelp" class="sx-icon" aria-label="${T('Đóng', 'Close')}">✕</button></div>`;
+  const head = `<div class="sx-row"><div class="sx-grow">${helpTabs()}</div><button data-act="mphelp" class="sx-icon" aria-label="${T('Đóng', 'Close')}">✕</button></div>`;
   if (helpTab === 'towers') return `<div class="page col help">${head}<div class="lookup">${findHtml()}</div></div>`;
   const wait = (d: Difficulty) => `${DIFFICULTY[d][lang]} ${COUNTDOWN_MS[d] / 1000}s`;
   return `<div class="page col help">${head}
@@ -299,7 +302,7 @@ function screenHtml() {
   const g = game;
   const group = (label: string, body: string) => `<p>${label}</p><div class="row">${body}</div>`;
   if (MP.race.watcher && MP.race.room) {
-    return MP.race.room.phase === 'done' ? `<div class="page">${MP.resultHtml(T)}<div class="row">${btn('mp:leave', T('Về sảnh', 'Back to lobby'), { cls: 'go wide' })}</div></div>` : '';
+    return MP.race.room.phase === 'done' ? `<div class="page col">${MP.resultHtml(T)}<div class="sx-grow"></div>${btn('mp:leave', T('Về sảnh', 'Back to lobby'), { cls: 'go wide' })}</div>` : '';
   }
   if (MP.spectating()) return '';
   if (!MP.inRace() && (MP.race.room || (!g && MP.race.screen !== 'solo'))) {
@@ -322,7 +325,7 @@ function screenHtml() {
   if (MP.inRace() && (g.phase === 'won' || g.phase === 'lost')) {
     const others = MP.race.room!.players.find((p) => p.id !== MP.race.you && !p.out);
     const see = MP.race.room!.phase === 'race' && others ? btn(`mpsee:${others.id}`, T('Xem trận', 'Watch'), { cls: 'wide' }) : '';
-    return `<div class="page">${MP.resultHtml(T)}<div class="row">${see}</div><div class="row">${btn('menu', T('Rời phòng', 'Leave room'), { cls: 'go wide' })}</div></div>`;
+    return `<div class="page col">${MP.resultHtml(T)}<div class="sx-grow"></div>${see}${btn('menu', T('Rời phòng', 'Leave room'), { cls: 'go wide' })}</div>`;
   }
   if (g.phase === 'won' || g.phase === 'lost') {
     return `<div class="page"><h1>${g.phase === 'won' ? T('Thắng!', 'Victory!') : T('Thua', 'Defeat')}</h1><p>${T('Đợt', 'Wave')} ${g.wave}/${E.totalWaves(g)}, ${T('còn', 'with')} ${g.lives} ${T('mạng', 'lives')}.</p><div class="row">${btn('menu', T('Ván mới', 'New game'), { cls: 'go wide' })}</div></div>`;
@@ -631,11 +634,12 @@ const TRAIT_MARK: Record<Trait, string> = { revive: '+', shield: '', fast: '»',
 
 // Held sideways (tablet, desktop): the map on the left, a side column for the tray and sheets.
 const wideScreen = matchMedia('(orientation: landscape) and (min-width: 900px) and (min-height: 600px)');
-const isWide = () => wideScreen.matches && !MP.spectating() && !!game && game.phase !== 'won' && game.phase !== 'lost';
+// a watched board keeps the wide layout even when its owner is out
+const isWide = () => wideScreen.matches && (MP.spectating() || (!!game && game.phase !== 'won' && game.phase !== 'lost'));
 
 /** Places the columns of the wide layout and returns the width of the map. */
 function columns(room: number) {
-  const gap = 8, side = game!.config.race ? (app.clientWidth >= 1180 ? 250 : 180) : 0;
+  const gap = 8, side = game!.config.race && !MP.spectating() ? (app.clientWidth >= 1180 ? 250 : 180) : 0;
   const byHeight = Math.floor((room * E.COLS) / (E.ROWS + SKY_CELLS));
   const panel = Math.min(390, Math.max(320, app.clientWidth - side - byHeight - 3 * gap));
   const w = Math.min(byHeight, app.clientWidth - side - panel - 3 * gap);
@@ -653,7 +657,7 @@ function draw() {
   const ratio = window.devicePixelRatio || 1;
   const aside = isWide();
   const top = game && !aside ? ui.top.querySelector('.strip')?.getBoundingClientRect().bottom ?? 0 : 0;
-  const room = app.clientHeight - top - (aside ? 8 : 4) - (MP.spectating() ? ui.sheet.offsetHeight : 0);
+  const room = app.clientHeight - top - (aside ? 8 : 4);
   const cols = aside ? columns(room) : null;
   const w = cols ? cols.w : Math.floor(Math.min(app.clientWidth, (room * E.COLS) / (E.ROWS + SKY_CELLS)));
   const cell = w / E.COLS;
@@ -668,12 +672,15 @@ function draw() {
   // If a sheet would hide the chosen tower, the board slides up.
   const chosenTower = game?.towers.find((t) => t.uid === selected);
   const sheet = ui.sheet.firstElementChild;
-  const hidden = chosenTower && sheet && !moving && !aside ? top + (chosenTower.y + 4 + SKY_CELLS) * cell - sheet.getBoundingClientRect().top : 0;
+  const hidden = chosenTower && sheet && !moving && !aside && !MP.spectating() ? top + (chosenTower.y + 4 + SKY_CELLS) * cell - sheet.getBoundingClientRect().top : 0;
   // With the build tray open (or on a short screen) it also slides up so the buttons never cover the bottom lane.
   const dock = !aside && (!sheet || sheet.classList.contains('tray')) ? ui.dock.firstElementChild : null;
   const edge = app.getBoundingClientRect().left + (app.clientWidth - w) / 2;
   const box = dock ? ui.dock.getBoundingClientRect() : null;
-  const covered = game && box && box.left < edge + w && box.right > edge ? top + 4 + boardH - box.top : 0;
+  // a watched board slides up the same way, clear of the player list: only painted sky leaves the screen
+  const list = MP.spectating() && !aside ? sheet?.getBoundingClientRect().top : undefined;
+  const covered = list !== undefined ? 4 + boardH + app.getBoundingClientRect().top - list
+    : game && box && box.left < edge + w && box.right > edge ? top + 4 + boardH - box.top : 0;
   canvas.style.left = `${cols ? cols.mapX : (app.clientWidth - w) / 2}px`;
   canvas.style.top = `${top + 4 - Math.max(0, hidden, covered)}px`;
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -847,9 +854,10 @@ function frame(now: number) {
     // one's own board keeps running underneath; only the picture changes
     const own = game;
     game = watched;
-    app.classList.remove('wide');
-    show(ui.top, watchTopHtml(watched));
-    show(ui.sheet, MP.watchHtml(T));
+    const wide = wideScreen.matches;
+    app.classList.toggle('wide', wide);
+    show(ui.top, watchTopHtml(watched, wide));
+    show(ui.sheet, MP.watchHtml(T, wide));
     show(ui.dock, '');
     show(ui.screen, screen);
     listen(null);
