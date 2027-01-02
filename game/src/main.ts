@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 // Browser front end: draws the engine state and turns taps into commands. Art here is temporary.
+import { mark, type Mark } from './marks';
 import { COUNTDOWN_MS } from '../server/room.ts';
 import { CYCLE, DIFFICULTY, ELEMENTS, ELEMENT_INFO, LENGTHS, RULES, TRAIT_INFO, type Armor, type Attack, type Difficulty, type Element, type LeakRule, type Length, type Trait } from './data.ts';
 import * as E from './engine.ts';
@@ -55,6 +56,11 @@ const elementName = (e: Element) => ELEMENT_INFO[e][lang];
 const armorName = (a: Armor) => (a === 'C' ? T('Tổng hợp', 'Composite') : elementName(a));
 const towerName = (id: string) => `${TOWERS[id][lang]}${Object.hasOwn(TOWERS, id.replace(/\d+$/, '2')) ? ` ${ROMAN[TOWERS[id].tier]}` : ''}`;
 const dot = (color: string) => `<span class="dot" style="background:${color}"></span>`;
+/** Names that fit one HUD cell; the card behind it keeps the full wording. */
+const TRAIT_SHORT: Record<Trait, [string, string]> = {
+  revive: ['Hồi sinh', 'Revives'], shield: ['Bật khiên', 'Shields'], fast: ['Tăng tốc', 'Speeds up'], heal: ['Hồi máu bầy', 'Heals pack'], decoy: ['Phân thân', 'Copies'],
+};
+const mk = (m: Mark) => mark(m, lang === 'vi');
 const icon = (e: Element) => `<img class="el" src="${ICON[e]}" alt="${elementName(e)}">`;
 const icons = (id: string) => TOWERS[id].elements.map(icon).join('');
 const below = Object.assign(new Image(), { src: belowUrl });
@@ -141,31 +147,44 @@ const armorTag = (a: Armor) => (a === 'C' ? `<b>${T('Giáp', 'Armour')} ${armorN
 
 /** Which elements hit this armour harder or softer. The rest deal normal damage. */
 function damageLine(a: Armor) {
-  if (a === 'C') return `<span class="nowrap">${T('Đòn nguyên tố ×0,8', 'Elements ×0.8')}</span>`;
+  if (a === 'C') return `<span class="nowrap">${T('Nguyên tố', 'Elements')} ×${lang === 'vi' ? '0,8' : '0.8'}</span>`;
   return ELEMENTS.map((e) => [e, E.multiplier(e, a)] as const).filter(([, m]) => m !== 1).sort((p, q) => q[1] - p[1])
-    .map(([e, m]) => `<span class="nowrap">${tint(e)} ×${m.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US')}</span>`).join(' &nbsp;');
+    .map(([e, m]) => `<span class="nowrap">${icon(e)}×${m.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US')}</span>`).join(' ');
 }
+
+/** Armour means nothing to a player who has no element yet. */
+const hasElement = (g: E.Game) => ELEMENTS.some((e) => E.pledged(g, e) > 0);
+const armorShort = (a: Armor) => `${mk('armor')}${a === 'C' ? '' : icon(a)}`;
+const plain = () => T('Quái thường', 'Normal creeps');
 
 function infoHtml(g: E.Game, wave: number) {
   const w = E.waveOf(g, wave), trait = w.trait ? TRAIT_INFO[w.trait] : null;
-  return `<div class="card"><h3>${T('Đợt', 'Wave')} ${wave}${trait ? `: ${trait[lang]}` : ''}</h3>${trait ? `<p>${trait.help[lang]}</p>` : ''}<p>${armorTag(w.armor)}. ${T('Sát thương', 'Damage')}: ${damageLine(w.armor)}</p></div>`;
+  return `<div class="card"><h3>${T('Đợt', 'Wave')} ${wave}${trait ? `: ${trait[lang]}` : ''}</h3>${trait ? `<p>${trait.help[lang]}</p>` : ''}${hasElement(g) ? `<p>${armorTag(w.armor)}. ${T('Sát thương', 'Damage')}: ${damageLine(w.armor)}</p>` : trait ? '' : `<p>${plain()}.</p>`}</div>`;
 }
 
 function topHtml(g: E.Game) {
   const w = E.waveOf(g), next = g.wave < E.totalWaves(g) ? E.waveOf(g, g.wave + 1) : null;
-  const own = `<span class="own" role="group" aria-label="${T('Nguyên tố đang sở hữu', 'Elements you own')}">${ELEMENTS.map((e) => `<i class="${g.levels[e] ? '' : 'none'}">${icon(e)}<b>${g.levels[e] || '–'}</b></i>`).join('')}</span>`;
-  const chips = `<div class="chips"><span><small>${T('Đợt', 'Wave')}</small><b class="gold">${g.wave}/${E.totalWaves(g)}</b></span>
-    <span><small>${T('Mạng', 'Lives')}</small><b>${g.lives}</b></span>
-    <span><small>${T('Vàng', 'Gold')} · ${T('lãi', 'rate')} ${Math.round(E.interestRate(g) * 100)}%</small><b>${g.gold}</b></span>
-    ${isWide() ? '' : own}
-    <button data-act="help" class="help" aria-label="${T('Cách chơi', 'How to play')}" aria-pressed="${help}">?</button></div>`;
+  const know = hasElement(g);
+  const own = know
+    ? `<span class="cell own" role="group" aria-label="${T('Nguyên tố đang sở hữu', 'Elements you own')}">${ELEMENTS.map((e) => `<i class="${g.levels[e] ? '' : 'none'}">${icon(e)}<b>${g.levels[e] || '–'}</b></i>`).join('')}</span>`
+    : `<span class="cell"><small>${T('Hệ sau', 'Element after')}</small><b>${mk('wave')}${Math.ceil(g.wave / RULES.pickEvery) * RULES.pickEvery}</b></span>`;
+  const counts = `<span class="cell"><b class="gold">${mk('wave')}${g.wave}/${E.totalWaves(g)}</b></span>
+    <span class="cell"><b>${mk('lives')}${g.lives}</b></span>
+    <span class="cell"><b>${mk('gold')}${g.gold}</b><small>${T('lãi', 'rate')} +${Math.round(E.interestRate(g) * 100)}%</small></span>
+    <button data-act="help" class="cell help" aria-label="${T('Cách chơi', 'How to play')}" aria-pressed="${help}">?</button>`;
+  const trait = (t?: Trait) => (t ? T(...TRAIT_SHORT[t]) : '');
+  const armorWord = (a: Armor) => armorName(a);
+  const now = `<button data-act="info:now" class="cell now"${know ? ` style="border-color:${colorOf(w.armor)}"` : ''}>${know
+    ? `<small>${armorShort(w.armor)} ${trait(w.trait) || armorWord(w.armor)}</small><span class="dmg">${damageLine(w.armor)}</span>`
+    : `<small>${T('Đợt này', 'This wave')} ⓘ</small><b>${trait(w.trait) || plain()}</b>`}</button>`;
+  const later = next ? `<button data-act="info:next" class="cell next"><small>${T('Tiếp', 'Next')} ${mk('wave')}${g.wave + 1}</small><b>${know ? (next.trait ? `${next.armor === 'C' ? '' : icon(next.armor)}${trait(next.trait)}` : `${armorShort(next.armor)} ${armorWord(next.armor)}`) : trait(next.trait) || plain()}</b></button>` : '<span></span>';
   const heard = g.config.race ? MP.notice(performance.now()) : undefined;
   const newsLine = heard ? MP.newsHtml(T, badge(heard.id), towerName(heard.id).replace(/ I$/, '')) : '';
-  const rest = `<div class="strip"><button data-act="info:now" class="now" style="border-color:${colorOf(w.armor)}"><span>${armorTag(w.armor)} ⓘ</span><span class="dmg">${damageLine(w.armor)}</span>${w.trait ? `<span class="trait">${TRAIT_INFO[w.trait][lang]}</span>` : ''}</button>
-    ${next ? `<button data-act="info:next" class="next"><small>${T('Tiếp', 'Next')} ${g.wave + 1}</small>${armorTag(next.armor)}<span>${next.trait ? TRAIT_INFO[next.trait][lang] : ''}</span></button>` : ''}</div>
-    ${newsLine}
+  const rest = `${newsLine}
     ${info && (info === 'now' || next) ? infoHtml(g, g.wave + (info === 'next' ? 1 : 0)) : toast ? `<div class="card toast"><h3>${toast.title}</h3><p>${toast.text}</p></div>` : ''}`;
-  return isWide() ? `${chips}<div class="side-head">${own}${rest}${noteHtml()}</div>${unzoomHtml()}` : chips + rest + noteHtml() + unzoomHtml();
+  // Equal cells on one grid. A phone shows mine on top, then elements and the two waves.
+  if (!isWide()) return `<div class="hud strip">${counts}${own}${now}${later}</div>${rest}${noteHtml()}${unzoomHtml()}`;
+  return `<div class="chips hud">${counts}</div><div class="side-head">${own}<div class="strip">${now}${later}</div>${rest}${noteHtml()}</div>${unzoomHtml()}`;
 }
 
 /** Back to the whole board; shown only while zoomed in. */
@@ -180,7 +199,6 @@ function notices(g: E.Game, now: number) {
   };
   const trait = E.waveOf(g).trait;
   if (trait) say(`trait:${trait}`, `${T('Quái mới', 'New creep')}: ${TRAIT_INFO[trait][lang]}`, TRAIT_INFO[trait].help[lang]);
-  if (g.wave === 1) say('first', T('Chưa có nguyên tố', 'No element yet'), T(`Nguyên tố đầu tiên đến sau đợt ${RULES.pickEvery}.`, `The first element comes after wave ${RULES.pickEvery}.`));
   if (g.config.randomElements && g.phase === 'prep' && g.wave > 1 && (g.wave - 1) % RULES.pickEvery === 0 && g.lastSummon === 'interest')
     say(`interest:${g.wave}`, T('Được tăng lãi', 'Interest went up'), T('Lần này không có hộ vệ.', 'No guardian this time.'));
   const boss = g.creeps.find((c) => c.boss);
@@ -203,12 +221,12 @@ function dockHtml(g: E.Game) {
   const ask = callAsked && g.phase === 'prep';
   const calls = [...new Set(g.waiting)].map((x) => `<button data-act="call:${x}" class="boss">${icon(x)} ${T('Gọi hộ vệ', 'Summon')} ${elementName(x)}</button>`).join('');
   const main = g.phase === 'prep'
-    ? `<button data-act="start" class="${ask ? 'danger ask' : 'go'}">${ask ? T(`Còn ${g.gold} vàng`, `${g.gold} gold left`) : `${T('Gọi đợt', 'Call wave')} ${g.wave}`}${ask ? `<small>${T('chạm lần nữa để gọi', 'tap again to call')}</small>` : remind ? `<small>${T(`còn ${g.gold} vàng`, `${g.gold} gold left`)}</small>` : ''}</button>`
-    : `<span class="left">${T('Đợt', 'Wave')} ${g.wave}<small>${T('còn', 'left')} ${g.toSpawn + g.creeps.filter((c) => !c.boss && !c.decoy).length} ${T('quái', 'creeps')}</small></span>`;
+    ? `<button data-act="start" class="${ask ? 'danger ask' : 'go'}">${ask ? `${T('Còn', 'Left:')} ${mk('gold')}${g.gold}` : `${T('Gọi đợt', 'Call wave')} ${g.wave}`}${ask ? `<small>${T('chạm lần nữa để gọi', 'tap again to call')}</small>` : remind ? `<small>${T('còn', 'left:')} ${mk('gold')}${g.gold}</small>` : ''}</button>`
+    : `<span class="left"><span>${mk('wave')}${g.wave}</span><small>${T('còn', 'left')} ${g.toSpawn + g.creeps.filter((c) => !c.boss && !c.decoy).length} ${T('quái', 'creeps')}</small></span>`;
   const wait = g.config.race ? MP.countdown(g) : 0;
   const next = !g.config.race ? `<button class="icon" data-act="pause" aria-label="${T('Tạm dừng', 'Pause')}" aria-pressed="${paused}">${paused ? '▶' : '❚❚'}</button><button class="icon" data-act="speed" aria-label="${T('Tốc độ', 'Speed')}">${speed}×</button>${main}`
-    : wait ? `<span class="left">${T('Đợt', 'Wave')} ${MP.race.room!.wave}<small>${T('ra sau', 'in')} ${wait}s</small></span>`
-      : `<span class="left">${T('Đợt', 'Wave')} ${g.wave}<small>${T('còn', 'left')} ${g.toSpawn + g.creeps.filter((c) => !c.boss && !c.decoy).length} ${T('quái', 'creeps')}</small></span>`;
+    : wait ? `<span class="left"><span>${mk('wave')}${MP.race.room!.wave}</span><small>${T('ra sau', 'in')} ${wait}s</small></span>`
+      : `<span class="left"><span>${mk('wave')}${g.wave}</span><small>${T('còn', 'left')} ${g.toSpawn + g.creeps.filter((c) => !c.boss && !c.decoy).length} ${T('quái', 'creeps')}</small></span>`;
   const rivals = g.config.race ? MP.rivalsHtml(T) : '';
   if (isWide()) return `${rivals}<div class="foot">${calls}<div class="ctl">${next}</div></div>`;
   return `${rivals}${calls}<div class="ctl">${next}<button data-act="build" class="build" aria-pressed="${building}">${T('Xây', 'Build')}</button></div>`;
@@ -219,7 +237,7 @@ function trayHtml(g: E.Game) {
     const cost = upgradePrice('', id);
     const e = TOWERS[id].elements[0];
     const tip = e ? `${T('khắc', 'beats')} ${icon(CYCLE[e].beats)}` : T('không hệ', 'no element');
-    return `<button data-tower="${id}" class="slot" aria-pressed="${armed === id}" ${g.gold < cost ? 'disabled' : ''}>${e ? `<span class="mine">${icon(e)}</span>` : ''}${badge(id)}<b>${id.startsWith('F') ? T('Ngựa', 'Horse') : towerName(id).replace(/ I$/, '')}</b><span class="beats">${tip}</span><small>${cost}</small></button>`;
+    return `<button data-tower="${id}" class="slot" aria-pressed="${armed === id}" ${g.gold < cost ? 'disabled' : ''}>${e ? `<span class="mine">${icon(e)}</span>` : ''}${badge(id)}<b>${id.startsWith('F') ? T('Ngựa', 'Horse') : towerName(id).replace(/ I$/, '')}</b><span class="beats">${tip}</span><small>${mk('gold')}${cost}</small></button>`;
   }).join('');
   return `<div class="tray"><div class="slots">${slots}</div><button data-act="build" class="x" aria-label="${T('Đóng', 'Close')}">✕</button></div>`;
 }
@@ -235,19 +253,19 @@ function towerHtml(g: E.Game, t: E.Tower) {
   // "Cung Quang IV" under "Cung III" only needs to say "Quang IV"
   const base = /^(arrow|cannon)/.test(t.id) ? towerName(t.id).split(' ')[0] : '';
   const short = (id: string) => (base ? towerName(id).replace(base, '').trim() : towerName(id));
-  const nodes = options.map((o) => `<button data-act="choose:${o.id}" class="node${o.missing.length || o.banned ? ' off' : ''}" aria-pressed="${o === pickd}">${badge(o.id)}<b>${options.length === 1 ? towerName(o.id) : short(o.id)}</b><span>${icons(o.id)}</span><small>${o.banned ? `<em>${T('bị cấm', 'banned')}</em>` : o.missing.length ? `<em>${T('thiếu', 'needs')} ${need(o)}</em>` : `${o.price} ${T('vàng', 'gold')}`}</small></button>`).join('');
+  const nodes = options.map((o) => `<button data-act="choose:${o.id}" class="node${o.missing.length || o.banned ? ' off' : ''}" aria-pressed="${o === pickd}">${badge(o.id)}<b>${options.length === 1 ? towerName(o.id) : short(o.id)}</b><span>${icons(o.id)}</span><small>${o.banned ? `<em>${T('bị cấm', 'banned')}</em>` : o.missing.length ? `<em>${T('thiếu', 'needs')} ${need(o)}</em>` : `${mk('gold')}${o.price}`}</small></button>`).join('');
   const dps = (id: string) => Math.round(TOWERS[id].dps);
   const about = pickd
     ? `${T('Lên', 'To')} ${towerName(pickd.id)}: ${T('sát thương', 'damage')} <strong>${dps(t.id)} → ${dps(pickd.id)}</strong>${T('/giây', '/s')}. ${TOWERS[pickd.id].desc?.[lang] ?? ''}`
     : `${dps(t.id)} ${T('sát thương/giây', 'damage/s')}${def.splash ? T(', nổ lan', ', splash') : ''}. ${def.desc?.[lang] ?? ''}`;
-  const up = !options.length ? '' : `<button data-act="upgrade" class="up" ${ready ? '' : 'disabled'}>${!pickd ? T('Chọn một nhánh', 'Pick a branch') : pickd.banned ? T('Bị cấm trận này', 'Banned this match') : pickd.missing.length ? `${T('Cần', 'Needs')} ${need(pickd)}` : ready ? `${T('Nâng cấp', 'Upgrade')} · ${pickd.price} ${T('vàng', 'gold')}` : `${T('Thiếu vàng: cần', 'Need')} ${pickd.price}`}</button>`;
+  const up = !options.length ? '' : `<button data-act="upgrade" class="up" ${ready ? '' : 'disabled'}>${!pickd ? T('Chọn một nhánh', 'Pick a branch') : pickd.banned ? T('Bị cấm trận này', 'Banned this match') : pickd.missing.length ? `${T('Cần', 'Needs')} ${need(pickd)}` : ready ? `${T('Nâng cấp', 'Upgrade')} · ${mk('gold')}${pickd.price}` : `${T('Cần', 'Need')} ${mk('gold')}${pickd.price}`}</button>`;
   // Nothing to choose between: a slim bar keeps the board and the range in view.
   const slim = !isWide() && options.length <= 1;
   const acts = [
     up,
     def.skill?.t === 'reload' ? `<button data-act="reload" ${t.ammo >= def.skill.shots ? 'disabled' : ''}>${T('Nạp đạn', 'Reload')} ${t.ammo}/${def.skill.shots}</button>` : '',
     def.skill?.t === 'move' ? `<button data-act="move" ${t.moveWait > 0 ? 'disabled' : ''}>${t.moveWait > 0 ? T('Đang hồi', 'Cooling down') : T('Dời trụ', 'Move tower')}</button>` : '',
-    `<button data-act="sell"${sellAsked ? ' class="danger"' : ''}>${T('Bán', 'Sell')} +${E.sellValue(g, t)}${sellAsked ? `?<small>${T('chạm lần nữa', 'tap again')}</small>` : ''}</button>`,
+    `<button data-act="sell"${sellAsked ? ' class="danger"' : ''}>${T('Bán', 'Sell')} +${mk('gold')}${E.sellValue(g, t)}${sellAsked ? `?<small>${T('chạm lần nữa', 'tap again')}</small>` : ''}</button>`,
   ].join('');
   if (slim) {
     const head = pickd ? `<b>${towerName(t.id)} → ${towerName(pickd.id)}</b> ${icons(pickd.id)} · ${T('sát thương', 'damage')} <strong>${dps(t.id)} → ${dps(pickd.id)}</strong>${T('/giây', '/s')}`
@@ -290,6 +308,7 @@ function helpHtml(g: E.Game) {
   return `<div class="sheet">${head}<div class="body">
     <p>${isWide() ? '' : T('Bấm Xây. ', 'Press Build. ')}${T('Chọn trụ rồi chạm ô cỏ. Xong thì bấm Gọi đợt. Chạm trụ đã xây để nâng cấp hoặc bán. Đừng để quái đi hết đường.', 'Pick a tower and tap a grass cell, then press Call wave. Tap a built tower to upgrade or sell it. Do not let creeps reach the end.')}</p>
     <p>${T('Theo chiều mũi tên đau gấp đôi, ngược chiều còn một nửa', 'Double damage along the arrow, half against it')}:<br>${ELEMENTS.map((e) => `<span class="nowrap">${tint(e)} → ${armorName(CYCLE[e].beats)}</span>`).join(' · ')}</p>
+    <p class="legend">${(['wave', 'lives', 'gold', 'armor'] as Mark[]).map((m) => `<span class="nowrap">${mk(m)} ${{ wave: T('Đợt', 'Wave'), lives: T('Mạng', 'Lives'), gold: T('Vàng', 'Gold'), armor: T('Giáp', 'Armour') }[m]}</span>`).join(' · ')}</p>
     <p class="levels">${T('Đang có', 'You have')}: ${levelsHtml(g)}</p>
     <div class="row">${langButtons()}</div>
     <div class="row">${soundButtons()}</div>
@@ -307,10 +326,10 @@ function sheetHtml(g: E.Game) {
 /** The strip over a watched board. */
 function watchTopHtml(g: E.Game, wide: boolean) {
   const w = E.waveOf(g);
-  const wave = `<b>${T('Đợt', 'Wave')} ${g.wave}/${E.totalWaves(g)}</b><small>${armorTag(w.armor)}</small>`;
+  const wave = `<b>${mk('wave')}${g.wave}/${E.totalWaves(g)}</b><small>${hasElement(g) ? armorTag(w.armor) : plain()}</small>`;
   const whose = `<b>${T('Sân của', 'Board of')} ${MP.watchedName()}</b>`;
-  if (wide) return `<div class="side-head"><div class="card">${wave}</div><div class="card">${whose}<small>♥ ${g.lives} · ${g.gold} ${T('vàng', 'gold')}</small></div></div>${unzoomHtml()}`;
-  return `<div class="chips"><span>${wave}</span><span><b>♥ ${g.lives}</b></span><span>${whose}<small>${g.gold} ${T('vàng', 'gold')}</small></span></div>${unzoomHtml()}`;
+  if (wide) return `<div class="side-head"><div class="card">${wave}</div><div class="card">${whose}<small>${mk('lives')}${g.lives} · ${mk('gold')}${g.gold}</small></div></div>${unzoomHtml()}`;
+  return `<div class="chips"><span>${wave}</span><span><b>${mk('lives')}${g.lives}</b></span><span>${whose}<small>${mk('gold')}${g.gold}</small></span></div>${unzoomHtml()}`;
 }
 
 /** "?" outside a match: how a race works, and the tower guide. */
@@ -345,7 +364,7 @@ function guideHtml() {
       <h2>${T('Khắc hệ', 'Counters')}</h2>
       <p>${ELEMENTS.map((e) => `<span class="nowrap">${tint(e)} → ${tint(CYCLE[e].beats)}</span>`).join('<br>')}</p>
       <p>${T('Bắn theo chiều mũi tên: x2. Ngược chiều: một nửa.', 'Along the arrow: x2 damage. Against it: half.')}</p>`],
-    [T('Trụ cơ bản', 'Basic towers'), basics.map((t) => `<div class="found">${badge(t.id)}<div><b>${TOWERS[t.id][lang]}</b> ${icons(t.id)} <span class="dim">${t.cost} ${T('vàng', 'gold')}</span><small>${t.desc?.[lang] ?? ''}</small></div></div>`).join('')],
+    [T('Trụ cơ bản', 'Basic towers'), basics.map((t) => `<div class="found">${badge(t.id)}<div><b>${TOWERS[t.id][lang]}</b> ${icons(t.id)} <span class="dim">${mk('gold')}${t.cost}</span><small>${t.desc?.[lang] ?? ''}</small></div></div>`).join('')],
     [T('Trụ nâng cao', 'Advanced towers'), `<div class="guide-three">${['W2', 'ngutinh1', 'thuytinh1'].map((id) => (Object.hasOwn(TOWERS, id) ? badge(id) : '')).join('<b>→</b>')}</div>
       <p>${T('Nâng trụ đơn lên cấp 2. Có thêm hệ thứ hai thì tiến hoá thành trụ đôi.', 'Upgrade a single tower to level 2. With a second element it evolves into a dual tower.')}</p>
       <p>${T('Có hệ thứ ba thì trụ đôi lên trụ ba.', 'With a third element the dual becomes a triple.')}</p>
@@ -394,9 +413,9 @@ function screenHtml() {
   if (g.phase === 'won' || g.phase === 'lost') {
     const won = g.phase === 'won';
     const advice = won ? '' : `<div class="card summary">${g.gold >= EARLY_ASK_GOLD
-      ? T(`Bạn còn <b class="gold">${g.gold} vàng</b> chưa dùng. Xây thêm trụ dọc khúc cua rồi hãy gọi đợt.`, `You still had <b class="gold">${g.gold} gold</b>. Build more towers along the bends before calling a wave.`)
+      ? T(`Bạn còn <b class="gold">${mk('gold')}${g.gold}</b> chưa dùng. Xây thêm trụ dọc khúc cua rồi hãy gọi đợt.`, `You still had <b class="gold">${mk('gold')}${g.gold}</b> unspent. Build more towers along the bends before calling a wave.`)
       : T('Đặt trụ ở khúc cua để bắn được lâu hơn, và nâng cấp khi có vàng.', 'Put towers on the bends so they shoot longer, and upgrade when you have gold.')}</div>`;
-    return `<div class="page"><h1>${won ? T('Thắng!', 'Victory!') : T(`Thua ở đợt ${g.wave}`, `Lost on wave ${g.wave}`)}</h1><p>${T('Đợt', 'Wave')} ${g.wave}/${E.totalWaves(g)}, ${T('còn', 'with')} ${g.lives} ${T('mạng', 'lives')}.</p>${advice}
+    return `<div class="page"><h1>${won ? T('Thắng!', 'Victory!') : T(`Thua ở đợt ${g.wave}`, `Lost on wave ${g.wave}`)}</h1><p class="score">${mk('wave')}${g.wave}/${E.totalWaves(g)} &nbsp; ${mk('lives')}${g.lives}</p>${advice}
       <div class="row">${btn('new', T('Chơi lại', 'Play again'), { cls: 'go wide' })}</div><div class="row">${btn('menu', T('Đổi cài đặt', 'Change settings'), { cls: 'wide' })}</div></div>`;
   }
   if (g.phase === 'pick') {

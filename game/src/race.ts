@@ -1,5 +1,6 @@
 // Multiplayer client: talks to the room server, draws the lobby, and keeps this player's board on the room's clock.
 // The screens here are a working first pass; the design-system styling comes after.
+import { mark, type Mark } from './marks';
 import logoUrl from './icons/logo.png';
 import * as E from './engine.ts';
 import { RULES } from './data.ts';
@@ -9,6 +10,7 @@ import sceneUrl from './map/lobby.webp';
 import type { Listing, Settings, view } from '../server/room.ts';
 
 type View = ReturnType<typeof view>;
+const mk = (m: Mark, t: T) => mark(m, t('vi', 'en') === 'vi');
 type T = (vi: string, en: string) => string;
 
 const store = (k: string, v?: string) => { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k) ?? ''; } catch { return ''; } };
@@ -331,7 +333,7 @@ export function rivalsHtml(t: T) {
   const order = standing(room);
   const mine = order.findIndex((p) => p.id === race.you) + 1;
   return `<div class="rivals"><span class="place">${t('Hạng', 'Rank')} <b>${mine}/${order.length}</b></span>${order.filter((p) => p.id !== race.you).map((p) =>
-    `<button data-act="mpsee:${p.id}" class="rival${p.out ? ' out' : ''}"><b>${esc(p.name)}</b><small>${p.out ? t('thua', 'out') : `♥ ${p.lives} · ${t('đợt', 'w')} ${p.wave}`}${p.online ? '' : ` · ${t('mất mạng', 'offline')}`}</small></button>`).join('')}</div>`;
+    `<button data-act="mpsee:${p.id}" class="rival${p.out ? ' out' : ''}"><b>${esc(p.name)}</b><small>${p.out ? t('thua', 'out') : `${mk('lives', t)}${p.lives} · ${mk('wave', t)}${p.wave}`}${p.online ? '' : ` · ${t('mất mạng', 'offline')}`}</small></button>`).join('')}</div>`;
 }
 
 const COLORS = ['water', 'fire', 'nature', 'light', 'dark', 'earth', 'cannon', 'arrow'];
@@ -341,7 +343,7 @@ export function watchHtml(t: T, wide: boolean) {
   const room = race.room!;
   return `<div class="sx-watch"><nav class="sx-watch-list${wide ? ' sx-watch-list--rows' : ''}">${room.players.map((p, i) => {
     const me = p.id === race.you;
-    return `<button data-act="mpsee:${me ? 0 : p.id}" aria-pressed="${p.id === race.watching}" class="sx-watch-player${p.out ? ' sx-watch-player--out' : ''}"><b style="background:${color(i)}">${esc(Array.from(p.name)[0]?.toUpperCase() ?? '')}</b><span>${me ? t('Bạn', 'You') : esc(p.name)} ${p.out ? t('thua', 'out') : `♥ ${p.lives}`}</span><i>${p.out ? `${t('đợt', 'wave')} ${p.wave}` : `${p.gold} ${t('vàng', 'gold')}`}</i></button>`;
+    return `<button data-act="mpsee:${me ? 0 : p.id}" aria-pressed="${p.id === race.watching}" class="sx-watch-player${p.out ? ' sx-watch-player--out' : ''}"><b style="background:${color(i)}">${esc(Array.from(p.name)[0]?.toUpperCase() ?? '')}</b><span>${me ? t('Bạn', 'You') : esc(p.name)} ${p.out ? t('thua', 'out') : `${mk('lives', t)}${p.lives}`}</span><i>${p.out ? `${mk('wave', t)}${p.wave}` : `${mk('gold', t)}${p.gold}`}</i></button>`;
   }).join('')}</nav><button data-act="${race.watcher ? 'mp:leave' : 'mpsee:0'}" class="sx-watch-back">${race.watcher ? t('Rời trận', 'Stop watching') : t('Về sân của tôi', 'Back to my board')}</button></div>`;
 }
 export const watchedName = () => esc(race.room?.players.find((p) => p.id === race.watching)?.name ?? '');
@@ -354,7 +356,7 @@ export function resultHtml(t: T) {
   const title = !done ? t('Đang chờ người khác', 'Waiting for the others') : winner?.id === race.you ? t('Bạn thắng', 'You win') : `${esc(winner?.name ?? '')} ${t('thắng', 'wins')}`;
   const rows = ids.map((id, i) => {
     const at = room.players.findIndex((x) => x.id === id), p = room.players[at];
-    const fate = p.out ? `${t('Bị loại ở đợt', 'Out on wave')} ${p.wave}` : done ? `${t('Sống hết', 'Survived')} ${p.cleared} ${t('đợt', 'waves')} · ${p.lives} ${t('mạng', 'lives')}` : `${t('Đợt', 'Wave')} ${p.wave} · ${p.lives} ${t('mạng', 'lives')}`;
+    const fate = p.out ? `${t('Bị loại', 'Out')} ${mk('wave', t)}${p.wave}` : done ? `${t('Sống hết', 'Survived')} ${mk('wave', t)}${p.cleared} · ${mk('lives', t)}${p.lives}` : `${mk('wave', t)}${p.wave} · ${mk('lives', t)}${p.lives}`;
     return `<li class="sx-item${id === race.you ? ' sx-item--me' : ''}"><b class="sx-rank">${i + 1}</b><span class="sx-dot sx-dot--lg" style="background:${color(at)}"></span><span class="sx-grow">${esc(p.name)}${id === race.you ? ` (${t('bạn', 'you')})` : ''}${race.doubt.includes(id) ? ` <small class="doubt">⚠ ${t('chưa khớp', 'not verified')}</small>` : ''}</span><small>${fate}</small></li>`;
   }).join('');
   return `<h1>${title}</h1>${mine ? `<p class="dim">${t('Bạn đứng thứ', 'You are')} ${mine} ${t('trên', 'of')} ${ids.length}</p>` : ''}<ol class="sx-board">${rows}</ol>`;
@@ -400,7 +402,7 @@ function lobbyListHtml(t: T, btn: Btn, bits: Bits) {
   race.page = Math.min(race.page, pages - 1);
   const level = (d: string) => bits.difficulties.find(([k]) => k === d)?.[1] ?? d;
   const row = (r: Listing) => {
-    const words = `<span class="sx-grow"><b>${t('Phòng của', 'Room of')} ${esc(r.host)}</b><small>${level(r.difficulty)} · ${r.live ? `${t('đợt', 'wave')} ${r.wave}` : elementsName(t, r.elements)}</small></span>`;
+    const words = `<span class="sx-grow"><b>${t('Phòng của', 'Room of')} ${esc(r.host)}</b><small>${level(r.difficulty)} · ${r.live ? `${mk('wave', t)}${r.wave}` : elementsName(t, r.elements)}</small></span>`;
     return r.live ? btn(`mpwatch:${r.code}`, `${words}<small>${t('còn', 'left')} ${r.alive}/${r.count}</small><span class="sx-go">${t('Xem', 'Watch')}</span>`, { cls: 'room' })
       : btn(`mpgo:${r.code}`, `${words}<b>${r.count}/${r.max}</b><span class="sx-go">${t('Vào', 'Join')}</span>`, { cls: 'room', off: race.busy || r.count >= r.max });
   };

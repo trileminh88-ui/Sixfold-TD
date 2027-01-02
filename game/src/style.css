@@ -22,23 +22,34 @@ em { font-style: normal; color: var(--low); }
 #top { position: absolute; left: 6px; right: 6px; top: 4px; z-index: 2; pointer-events: none; }
 #top > * { pointer-events: auto; }
 /* Compact HUD. Type scale: 11 label, 12 secondary, 13 body, 15 numbers and buttons. */
-.chips, .strip { display: flex; gap: 4px; margin-bottom: 3px; }
+.mk { width: 11px; height: 11px; fill: currentColor; flex: none; display: inline-block; vertical-align: -1px; margin-right: 2px; }
+.mk-lives { fill: var(--low); } .mk-gold { fill: var(--gold); } .mk-wave, .mk-armor { fill: var(--dim); }
+button.go .mk, button.danger .mk, .sheet .acts button.up .mk { fill: currentColor; }
+.chips { display: flex; gap: 4px; margin-bottom: 3px; }
 .chips > span { background: var(--card); border: 1px solid var(--line); border-radius: 4px; height: 36px; padding: 1px 8px; display: flex; flex-direction: column; justify-content: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .chips small { font-size: 11px; line-height: 12px; }
 .chips b { font-size: 15px; line-height: 16px; }
-.chips > span.own { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(3, auto); justify-content: space-evenly; align-content: center; gap: 0 4px; padding: 1px 4px; }
+/* Equal cells: every counter and wave box is one column wide and 44px tall. */
+.hud, .side-head .strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 40px; gap: 4px; margin-bottom: 3px; }
+.side-head .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hud .cell, .side-head .cell { box-sizing: border-box; min-width: 0; min-height: 0; height: 44px; margin: 0; padding: 1px 3px; display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; white-space: nowrap; text-align: center; font-variant-numeric: tabular-nums; background: var(--card); border: 1px solid var(--line); border-radius: 4px; color: var(--ink); }
+.chips.hud > .cell { height: 44px; padding: 1px 3px; }
+.cell small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 11px; line-height: 14px; color: var(--dim); }
+.cell b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 15px; line-height: 18px; }
+.cell.now b { font-size: 12px; line-height: 16px; }
+.cell.next b { font-size: 11px; line-height: 16px; }
+.cell.now { border-width: 2px; }
+.cell .dmg { display: flex; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 700; }
+.cell img.el { width: 12px; height: 12px; vertical-align: -2px; margin-right: 1px; }
+.cell.own { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-evenly; align-content: center; gap: 2px 4px; }
 .own i { display: flex; align-items: center; gap: 2px; font-style: normal; font-size: 12px; line-height: 14px; }
 .own i.none { opacity: .3; }
-.own img.el { width: 12px; height: 12px; }
-.chips .help { position: relative; margin-left: auto; width: 40px; height: 36px; min-height: 36px; font-weight: 700; background: var(--card); }
-.chips .help::after { content: ""; position: absolute; inset: -4px; }
-.strip button { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; min-height: 0; padding: 2px 8px; font-size: 12px; line-height: 15px; background: var(--card); text-align: left; min-width: 0; }
-.strip .now { flex: 1.2; border-width: 2px; }
-.strip .now .dmg { white-space: nowrap; }
-.strip .now .trait { color: var(--dim); }
-.strip .next { flex: 1; color: var(--dim); }
-.strip .next small { font-size: 11px; line-height: 13px; }
-@media (max-width: 370px) { .chips > span { padding: 1px 5px; } .chips > span.own { padding: 1px; gap: 0 2px; } .own i { gap: 1px; } .strip button { padding: 2px 5px; } .strip .now { letter-spacing: -.1px; } }
+.cell.own i b { font-size: 12px; line-height: 14px; }
+.hud .cell.help { position: relative; font-size: 16px; font-weight: 700; }
+.hud > .cell.help { grid-column: 4; grid-row: 1 / span 2; height: 100%; }
+.chips.hud > .cell.help { grid-row: 1; }
+.score { font-size: 17px; }
+.legend { color: var(--dim); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; }
 .card p:last-child { margin: 0; }
 #top .sx-unzoom { display: block; margin: 4px 0 0 auto; background: var(--card); border: 2px solid var(--gold); font-weight: 700; }
@@ -231,7 +242,7 @@ button.sx-watch-back { min-height: 48px; background: var(--card); font-weight: 7
 #app.wide .chips { left: calc(var(--map-x) + 6px); width: calc(var(--map-w) - 12px); top: 10px; }
 #app.wide .side-head { left: var(--panel-x); width: var(--panel-w); top: 4px; display: flex; flex-direction: column; gap: 4px; pointer-events: auto; }
 #app.wide .side-head .strip { margin: 0; }
-#app.wide .side-head .own { display: flex; justify-content: space-between; height: 36px; align-items: center; padding: 0 12px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; }
+#app.wide .side-head .cell.own { width: 100%; grid-template-columns: repeat(6, auto); }
 #app.wide #sheet { left: var(--panel-x); width: var(--panel-w); right: auto; top: var(--head-h); bottom: var(--foot-h); display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
 #app.wide #sheet > * { pointer-events: auto; }
 #app.wide .tray { flex: none; border: 1px solid var(--line); }
