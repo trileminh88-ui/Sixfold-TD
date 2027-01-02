@@ -506,12 +506,12 @@ app.addEventListener('input', (ev) => {
   if (el.dataset.field === 'name') MP.setName(el.value);
   else if (el.dataset.field === 'code') MP.race.code = el.value.toUpperCase();
 });
-MP.begin((g) => { game = g; speed = 1; lobbyHelp = false; guide = null; reset(); });
+MP.begin((g) => { game = g; lobbyHelp = false; guide = null; reset(); });
 MP.recover();
 
 function reset() {
   deselect();
-  armed = null; paused = false; building = false; help = false; info = null; toast = null; quitAsked = false;
+  armed = null; speed = 1; paused = false; building = false; help = false; info = null; toast = null; quitAsked = false;
   told.clear();
   resetAnim();
   resetView();
