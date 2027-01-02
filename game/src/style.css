@@ -94,3 +94,43 @@ button.danger small { color: #fff; }
 .page.low { flex: none; margin-top: auto; background: var(--card); border-top: 2px solid var(--gold); max-height: 70%; }
 .page .row button { flex: 1 1 auto; }
 button.wide { min-height: 52px; }
+
+/* Upgrade sheet (approved 02/01/2027): 3 columns, fixed button at the bottom, double tap as a shortcut */
+.tree { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
+.node { width: calc((100% - 10px) / 3); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.tree.four .node { width: calc((100% - 5px) / 2); }
+.me small { display: block; min-height: 3.9em; }
+.tip { margin: 0; font-size: 12px; line-height: 16px; text-align: center; color: var(--ink); opacity: .75; }
+.sheet .acts button.up { flex: 2; background: var(--gold); border-color: var(--gold); color: #17120e; font-weight: 700; }
+.sheet .acts button.up:disabled { opacity: .6; background: transparent; border-style: dashed; color: var(--ink); font-weight: 400; }
+@media (max-height: 700px) {
+  .node img.art, .node .badge { display: none; }
+  .node { padding: 6px 2px; }
+  .me { padding: 4px 10px; }
+  .me img.art { width: 36px; height: 36px; }
+}
+@media (max-width: 340px) {
+  .levels { flex-wrap: nowrap; gap: 6px; }
+  .levels > small { display: none; }
+  .me small { min-height: 5.2em; }
+}
+@media (max-height: 600px) {
+  .sheet { max-height: 68vh; max-height: 68dvh; }
+  .link { display: none; }
+  .tree { margin-bottom: 5px; }
+}
+
+/* Tower guide tab in the help sheet (approved 02/01/2027): filter by element */
+.sheet header .tabs { flex: 1; display: flex; gap: 5px; }
+.sheet header .tabs button { flex: 1; }
+.sheet.lookup { max-height: 86vh; max-height: 86dvh; }
+.hint { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px dashed var(--gold); border-radius: 4px; padding: 6px 8px; margin-bottom: 8px; font-size: 13px; }
+.hint b { color: var(--gold); }
+.picks { display: flex; gap: 4px; }
+.picks button { flex: 1; min-width: 0; padding: 4px 0; font-size: 11px; line-height: 14px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.sheet h4 { margin: 10px 0 5px; font-size: 12px; color: var(--dim); }
+.found { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; margin-bottom: 5px; }
+.found img.art, .found .badge { width: 44px; height: 44px; object-fit: contain; flex: none; }
+.singles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.singles > div { display: flex; flex-direction: column; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 5px 2px; font-size: 12px; line-height: 15px; text-align: center; }
+.singles img.art, .singles .badge { width: 40px; height: 40px; object-fit: contain; }

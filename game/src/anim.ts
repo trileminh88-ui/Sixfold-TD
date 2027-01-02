@@ -305,7 +305,7 @@ const DIE_FRAME = 80;
 function creepFrame(ctx: CanvasRenderingContext2D, key: string, frame: number, x: number, y: number, k: number, flip: boolean) {
   const img = creepImgs[key];
   if (!img?.complete) return false;
-  const foot = key === 'B' ? 88 : 86;
+  const foot = key.startsWith('B') ? 88 : 86;
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   ctx.translate(x, y);
@@ -333,7 +333,7 @@ export function drawCreeps(ctx: CanvasRenderingContext2D, list: CreepView[], cel
     seen.set(c.uid, { key: c.key, x: c.x, y: c.y, dist: c.dist, hp: c.hp, hitAt, flip: c.right, frame, alpha: c.alpha });
     const x = c.x * cell, y = (c.y + 0.4) * cell;
     // health is the ring under the feet
-    const rx = cell * (c.key === 'B' ? 1.1 : 0.55), ry = rx * 0.4, part = Math.max(0, Math.min(1, c.hp / c.maxHp));
+    const rx = cell * (c.key.startsWith('B') ? 1.1 : 0.55), ry = rx * 0.4, part = Math.max(0, Math.min(1, c.hp / c.maxHp));
     ctx.lineWidth = Math.max(2, cell * 0.14);
     ctx.strokeStyle = '#0a1016aa';
     ctx.beginPath();
