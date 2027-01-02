@@ -54,18 +54,66 @@ const bronze = (f: number, d: number) => mix(d, ...([[1, 1, 4], [2.76, 0.45, 7],
   .map(([m, g, k]): [Wave, number] => [sine(f * m, d, k), g]), [hiss(d, 10, 40), 0.4]);
 const splash = (d = 0.16) => { const a = noise(d, 4), b = noise(d, 20); return a.map((v, i) => (v - b[i]) * env(i / R, d, 5, 0.03)); };
 
-const SCALE = [62, 64, 67, 69, 71, 74, 76, 79]; // five notes
-const TUNE = [[0, 0.4], [2, 0.4], [3, 0.8], [4, 0.4], [3, 0.4], [2, 0.8], [5, 0.4], [4, 0.4], [3, 0.4], [2, 0.4], [0, 1.6]];
-function music() {
-  const out = make(12.8, () => 0);
-  let at = 0;
-  for (let rep = 0; rep < 2; rep++) TUNE.forEach(([n, d], i) => {
-    const f = hz(SCALE[n]);
-    add(out, at, pluck(f, 1.1), 0.5);
-    if (rep === 1 && (i === 2 || i === 5 || i === 10)) add(out, at, flute(f * 2, Math.min(d, 1.4)), 0.16);
-    if (i % 4 === 0) add(out, at, drum(110, 0.35), 0.3);
-    if (i % 3 === 2) add(out, at + d / 2, wood(620), 0.12);
-    at += d;
+// Bamboo flute: breath at the attack, late vibrato, a quick grace note on long notes.
+function sao(f: number, d: number, grace = 0) {
+  let p = 0, last = 0;
+  const air = noise(d, 3), chiff = noise(d, 2);
+  return make(d, (t, i) => {
+    const g = grace && t < 0.05 ? grace : f;
+    const vib = Math.sin(TAU * 5.4 * t) * Math.min(1, Math.max(0, t - 0.1) / 0.25);
+    p += (TAU * g * (1 + 0.01 * vib)) / R;
+    const body = Math.sin(p) + 0.22 * Math.sin(2 * p) + 0.1 * Math.sin(3 * p) + 0.03 * Math.sin(4 * p);
+    last += 0.5 * (body * (1 + 0.08 * vib) - last); // soften the edge
+    return (last + (0.3 * air[i] + 0.5 * chiff[i] * Math.exp(-t * 40)) * (0.4 + 0.6 * Math.abs(Math.sin(p))))
+      * Math.min(1, t / 0.04) * Math.min(1, (d - t) / 0.08);
+  });
+}
+
+// The tune: four phrases of eight beats, as [MIDI note, beats]. It never drops below E5.
+const TUNE: [number, number][][] = [
+  [[81,.5],[81,.5],[81,1],[84,.5],[81,.5],[79,1],[76,.5],[79,.5],[81,.5],[84,.5],[81,2]],
+  [[81,.5],[81,.5],[81,1],[86,.5],[84,.5],[81,1],[79,.5],[81,.5],[84,.5],[81,.5],[79,2]],
+  [[84,.5],[84,.5],[84,1],[88,1],[86,1],[84,.5],[81,.5],[84,.5],[86,.5],[88,2]],
+  [[81,.5],[81,.5],[81,1],[84,.5],[81,.5],[79,1],[76,.5],[79,.5],[81,.5],[79,.5],[81,1],[84,.5],[86,.5]],
+];
+const ZITHER = [[69, 76, 81, 76], [67, 74, 79, 74], [72, 76, 84, 76], [69, 76, 81, 79]]; // one figure per phrase
+export type Mood = 'calm' | 'fight' | 'boss';
+const BEAT = 60 / 132;
+
+// Each note is made once and reused, so that building the loops does not stall a phone.
+const notes = new Map<string, Wave>();
+const note = (key: string, f: () => Wave) => notes.get(key) ?? notes.set(key, f()).get(key)!;
+
+// The three moods have the same length, so they can play together and be faded one into another.
+function music(mood: Mood) {
+  const out = make(32 * BEAT, () => 0);
+  const put = (beat: number, x: Wave, g: number) => add(out, beat * BEAT, x, g);
+  TUNE.forEach((phrase, p) => {
+    let at = p * 8;
+    for (const [n, d] of phrase) {
+      const x = note(`sao${n}/${d}`, () => sao(hz(n), d * BEAT * 0.95, d >= 1 ? hz(n + (n % 12 === 9 ? 3 : 2)) : 0));
+      put(at, x, 0.28);
+      put(at + 0.4, x, 0.05); // a little room around the flute
+      put(at + 0.85, x, 0.025);
+      at += d;
+    }
+    for (let k = 0; k < 8; k++) {
+      const t = p * 8 + k;
+      const zither = (i: number, d: number, damp?: number) => { const n = ZITHER[p][i % 4]; return note(`tranh${n}/${d}`, () => pluck(hz(n), d, damp)); };
+      if (mood === 'calm') {
+        put(t, zither(k, 0.9), 0.11);
+        continue;
+      }
+      for (let q = 0; q < 2; q++) put(t + q / 2, zither(k * 2 + q, 0.35, 0.99), q ? 0.13 : 0.18);
+      if (k % 2 === 0) put(t, drum(k % 4 ? 170 : 130, 0.18), k % 4 === 0 ? 0.2 : 0.11);
+      put(t + 0.5, wood(900), 0.06);
+      if (k === 3 || k === 7) put(t + 0.5, hiss(0.07, 2, 7), 0.09);
+      if (mood === 'boss') {
+        put(t + 0.5, drum(110, 0.24), 0.2);
+        put(t + 0.75, drum(150, 0.14), 0.18);
+        if (k === 0) put(t, bronze(147, 1.6), 0.18);
+      }
+    }
   });
   return out;
 }
@@ -128,22 +176,37 @@ export function play(name: Sound) {
   s.start();
 }
 
+const MOODS: Mood[] = ['calm', 'fight', 'boss'];
 let beds: AudioBufferSourceNode[] = [];
-/** Music and water run only while a match is on screen. */
-export function ambience(match: boolean) {
+let faders = new Map<Mood, GainNode>();
+let current: Mood = 'calm';
+/** Music and water run only while a match is on screen; the music follows what is happening. */
+export function ambience(match: boolean, mood: Mood = 'calm') {
   const want = match && on && ctx?.state === 'running';
   if (want && !beds.length) {
-    beds = ([['music', music, 0.2], ['water', water, 0.09]] as const).map(([name, f, gain]) => {
-      const s = source(buffer(name, f), gain);
+    const start = ctx!.currentTime + 0.1;
+    current = mood;
+    const loop = (b: AudioBuffer, gain: number) => {
+      const s = ctx!.createBufferSource(), g = ctx!.createGain();
+      s.buffer = b;
       s.loop = true;
-      s.start();
-      return s;
-    });
+      g.gain.value = gain;
+      s.connect(g).connect(master);
+      s.start(start);
+      beds.push(s);
+      return g;
+    };
+    faders = new Map(MOODS.map((m) => [m, loop(buffer(`music-${m}`, () => music(m)), m === mood ? MUSIC : 0)]));
+    loop(buffer('water', water), 0.07);
   } else if (!want && beds.length) {
     for (const s of beds) s.stop();
     beds = [];
+  } else if (want && mood !== current) {
+    current = mood;
+    for (const [m, g] of faders) g.gain.setTargetAtTime(m === mood ? MUSIC : 0, ctx!.currentTime, 0.3);
   }
 }
+const MUSIC = 0.2;
 
 /** Browsers only allow sound after a touch or key press. */
 export function unlock() {
@@ -153,6 +216,7 @@ export function unlock() {
     master.connect(ctx.createDynamicsCompressor()).connect(ctx.destination);
   }
   if (ctx.state !== 'running' && !document.hidden) void ctx.resume();
+  MOODS.forEach((m, i) => setTimeout(() => buffer(`music-${m}`, () => music(m)), 200 * (i + 1)));
 }
 export const soundOn = () => on;
 export function setSound(value: boolean) {

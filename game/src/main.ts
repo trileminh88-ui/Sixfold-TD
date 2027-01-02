@@ -1022,7 +1022,8 @@ let bank = 0;
 // What changed since the last frame decides which sounds to play.
 let heard: { game: E.Game; lives: number; towers: Map<number, string>; boss: number } | null = null;
 function listen(g: E.Game | null) {
-  ambience(!!g && (g.phase === 'prep' || g.phase === 'wave' || g.phase === 'pick'));
+  ambience(!!g && (g.phase === 'prep' || g.phase === 'wave' || g.phase === 'pick'),
+    g?.creeps.some((c) => c.boss) ? 'boss' : g?.creeps.length || g?.phase === 'wave' ? 'fight' : 'calm');
   if (!g) { heard = null; return; }
   const towers = new Map(g.towers.filter((t) => !t.ghost).map((t) => [t.uid, t.id]));
   const boss = g.creeps.find((c) => c.boss)?.uid ?? 0;
