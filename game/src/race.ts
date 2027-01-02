@@ -356,6 +356,7 @@ export interface Bits { art: (id: string) => string; lang: string; lengths: [str
 
 const back = (t: T, btn: Btn, act: string) => btn(act, `<svg viewBox="0 0 24 24" width="20" height="20" role="img" aria-label="${t('Quay lại', 'Back')}" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>`, { cls: 'sx-icon' });
 const other = (btn: Btn, lang: string) => btn(`lang:${lang === 'vi' ? 'en' : 'vi'}`, lang === 'vi' ? 'EN' : 'VI', { cls: 'sx-icon' });
+const guideBtn = (t: T, btn: Btn) => btn('guide:open', t('Cẩm nang', 'Guidebook'), { cls: 'wide' });
 const help = (t: T, btn: Btn) => btn('mphelp', '?', { cls: 'sx-icon' });
 const errorLine = (t: T) => (race.error ? `<p class="err" role="alert">${t(...ERRORS[race.error])}</p>` : '');
 const LOGO = `<svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true">${[[48, 12, 'light'], [79, 30, 'dark'], [79, 66, 'water'], [48, 84, 'fire'], [17, 66, 'nature'], [17, 30, 'earth']].map(([x, y, e]) => `<circle cx="${x}" cy="${y}" r="11" style="fill:var(--el-${e})"/>`).join('')}</svg>`;
@@ -370,7 +371,7 @@ function entryHtml(t: T, btn: Btn, bits: Bits) {
     <label>${t('Tên khi chơi', 'Player name')}<input data-field="name" maxlength="16" autocomplete="nickname" placeholder="${t('Ví dụ: Minh', 'Example: Minh')}"></label>
     ${race.code.length === 5 ? `<p class="dim">${t('Bạn được mời vào phòng', 'You are invited to room')} <b>${esc(race.code)}</b></p>` : ''}
     ${btn('mp:sign', t('Chơi ngay (khách)', 'Play now (guest)'), { cls: 'go wide' })}${errorLine(t)}
-    <div class="sx-grow"></div>${btn('mp:solo', t('Chơi đơn', 'Play solo'), { cls: 'wide' })}</div>`;
+    <div class="sx-grow"></div>${guideBtn(t, btn)}${btn('mp:solo', t('Chơi đơn', 'Play solo'), { cls: 'wide' })}</div>`;
 }
 
 function lobbyListHtml(t: T, btn: Btn, bits: Bits) {
@@ -393,7 +394,7 @@ function lobbyListHtml(t: T, btn: Btn, bits: Bits) {
     ${rooms.length ? `<div class="sx-list">${rooms.slice(race.page * PAGE, (race.page + 1) * PAGE).map(row).join('')}</div>` : `<p class="dim">${empty}</p>`}
     <div class="sx-grow"></div>
     <div class="sx-row between">${btn('mp:prev', `‹ ${t('Trước', 'Prev')}`, { off: race.page === 0 })}<span class="dim">${t('Trang', 'Page')} ${race.page + 1} / ${pages}</span>${btn('mp:next', `${t('Sau', 'Next')} ›`, { off: race.page >= pages - 1 })}</div>
-    ${btn('mp:solo', t('Chơi đơn', 'Play solo'), { cls: 'wide' })}</div>`;
+    <div class="sx-row">${guideBtn(t, btn)}${btn('mp:solo', t('Chơi đơn', 'Play solo'), { cls: 'wide' })}</div></div>`;
 }
 
 function createHtml(t: T, btn: Btn, bits: Bits) {

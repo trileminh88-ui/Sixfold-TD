@@ -11,6 +11,8 @@ const load = (url: string) => {
   img.src = url;
   return img;
 };
+/** The same two pictures, for the guidebook's map page. */
+export const MAP_ART = { land: landUrl, water: waterUrl };
 const land = load(landUrl), water = load(waterUrl);
 
 export const waterFrame = (now: number) => (water.complete ? Math.floor(now / 140) % 16 : -1);

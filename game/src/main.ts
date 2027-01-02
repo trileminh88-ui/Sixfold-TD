@@ -9,7 +9,7 @@ import { familyOf, isBig, type BanMode } from './bans.ts';
 import { clampView, onBoard, pinched, resetView, view, type Point, type View } from './zoom.ts';
 import { drawAura, drawBuff, drawCreeps, drawHeart, drawMotes, drawOrbs, drawPips, drawPosed, drawRipple, drawShots, drawUpgrade, resetAnim, seeAttack, upgradeHop } from './anim.ts';
 import { ambience, play, setSound, soundOn, unlock } from './sound.ts';
-import { drawWater, drawLand, landReady, waterFrame, SKY_CELLS } from './board.ts';
+import { MAP_ART, drawWater, drawLand, landReady, waterFrame, SKY_CELLS } from './board.ts';
 import './style.css';
 import belowUrl from './map/below.webp';
 import iconL from './icons/el-light.png';
@@ -117,6 +117,8 @@ let building = false; // the build tray
 let help = false;
 let helpTab: 'guide' | 'towers' = 'guide';
 let lobbyHelp = false; // the "?" page over the screens outside a match
+let guide: 'how' | 'towers' | null = null; // the guidebook, opened from the first screen and the lobby
+let guidePage = 0;
 let finding: Element[] = []; // elements picked in the tower guide, oldest first
 let info: 'now' | 'next' | null = null; // the wave explanation card
 let choice: string | null = null; // upgrade highlighted in the tree
@@ -315,6 +317,32 @@ function lobbyHelpHtml() {
     <p>${T('Khắc chế, bắn đau gấp đôi', 'Each element deals double damage to the next')}:<br>${ELEMENTS.map((e) => `<span class="nowrap">${tint(e)} → ${armorName(CYCLE[e].beats)}</span>`).join(' · ')}</p></div>`;
 }
 
+/** The guidebook: four picture pages for a newcomer, and the tower guide. */
+const GUIDE_PAGES = 4;
+function guideHtml() {
+  const tab = (key: 'how' | 'towers', label: string) => btn(`guide:${key}`, label, { on: guide === key });
+  const head = `<div class="sx-row"><div class="sx-grow"><div class="tabs">${tab('how', T('Cách chơi', 'How to play'))}${tab('towers', T('Trụ', 'Towers'))}</div></div><button data-act="guide:close" class="sx-icon" aria-label="${T('Đóng', 'Close')}">✕</button></div>`;
+  if (guide === 'towers') return `<div class="page col">${head}<div class="lookup">${findHtml()}</div></div>`;
+  const basics = Object.values(TOWERS).filter((t) => t.tier === 1 && /1$/.test(t.id) && t.elements.length < 2 && !/^periodic/.test(t.id));
+  const pages: [string, string][] = [
+    [T('Bản đồ', 'The map'), `<div class="guide-map" role="img" aria-label="${T('Bản đồ', 'The map')}"><i style="background-image:url(${MAP_ART.water})"></i><img src="${MAP_ART.land}" alt=""></div>
+      <p>${T('Quái ra từ sóng nước, đi theo sông tới cổng thành.<br>Đặt trụ trên bãi cỏ.', 'Creeps come out of the wave and follow the river to the gate.<br>Build towers on the grass.')}</p>`],
+    [T('Cách chơi', 'The rules'), `<p>${T('Bạn có 20 mạng. Quái lọt cổng trừ 1 mạng, hộ vệ nguyên tố trừ 3. Còn mạng đến đợt cuối là thắng.', 'You have 20 lives. A creep that gets through costs 1, an elemental guardian 3. Keep one to the last wave to win.')}</p>
+      <p>${T('Cứ qua 5 đợt, bạn chọn 1 nguyên tố rồi hạ hộ vệ để mở trụ, hoặc chọn tăng lãi.', 'Every 5 waves, pick an element and kill its guardian to unlock towers, or take more interest.')}</p>
+      <h2>${T('Khắc hệ', 'Counters')}</h2>
+      <p>${ELEMENTS.map((e) => `<span class="nowrap">${tint(e)} → ${tint(CYCLE[e].beats)}</span>`).join('<br>')}</p>
+      <p>${T('Bắn theo chiều mũi tên: x2. Ngược chiều: một nửa.', 'Along the arrow: x2 damage. Against it: half.')}</p>`],
+    [T('Trụ cơ bản', 'Basic towers'), basics.map((t) => `<div class="found">${badge(t.id)}<div><b>${TOWERS[t.id][lang]}</b> ${icons(t.id)} <span class="dim">${t.cost} ${T('vàng', 'gold')}</span><small>${t.desc?.[lang] ?? ''}</small></div></div>`).join('')],
+    [T('Trụ nâng cao', 'Advanced towers'), `<div class="guide-three">${['W2', 'ngutinh1', 'thuytinh1'].map((id) => (Object.hasOwn(TOWERS, id) ? badge(id) : '')).join('<b>→</b>')}</div>
+      <p>${T('Nâng trụ đơn lên cấp 2. Có thêm hệ thứ hai thì tiến hoá thành trụ đôi.', 'Upgrade a single tower to level 2. With a second element it evolves into a dual tower.')}</p>
+      <p>${T('Có hệ thứ ba thì trụ đôi lên trụ ba.', 'With a third element the dual becomes a triple.')}</p>
+      ${btn('guide:towers', T('Thử ghép theo hệ', 'Try combining elements'), { cls: 'go wide' })}`],
+  ];
+  const [title, body] = pages[guidePage];
+  return `<div class="page col guide">${head}<div class="guide-page"><h2>${title} · ${guidePage + 1}/${GUIDE_PAGES}</h2>${body}</div>
+    <div class="sx-row between">${btn('guide:prev', `‹ ${T('Trước', 'Prev')}`, { off: guidePage === 0 })}<span class="dim">${pages.map((_, i) => (i === guidePage ? '●' : '○')).join(' ')}</span>${btn('guide:next', `${T('Sau', 'Next')} ›`, { off: guidePage === GUIDE_PAGES - 1 })}</div></div>`;
+}
+
 /** Start, element pick and end screens. */
 function screenHtml() {
   const g = game;
@@ -324,6 +352,7 @@ function screenHtml() {
   }
   if (MP.spectating()) return '';
   if (!MP.inRace() && (MP.race.room || (!g && MP.race.screen !== 'solo'))) {
+    if (guide) return guideHtml();
     if (lobbyHelp) return lobbyHelpHtml();
     return MP.lobbyHtml(T, btn, {
       lang,
@@ -408,6 +437,11 @@ app.addEventListener('click', (ev) => {
     else if (arg === 'prev') mp.page--;
     else if (arg === 'next') mp.page++;
   } else if (act === 'mphelp') lobbyHelp = !lobbyHelp;
+  else if (act === 'guide') {
+    if (arg === 'close') guide = null;
+    else if (arg === 'prev' || arg === 'next') guidePage = Math.max(0, Math.min(GUIDE_PAGES - 1, guidePage + (arg === 'next' ? 1 : -1)));
+    else { if (arg === 'open') { guidePage = 0; finding = []; } guide = arg === 'towers' ? 'towers' : 'how'; }
+  }
   else if (act === 'mpkick') MP.kick(Number(arg));
   else if (act === 'mpban') MP.setBan(arg as BanMode);
   else if (act === 'mpwatch') MP.watch(arg);
@@ -457,12 +491,22 @@ app.addEventListener('click', (ev) => {
   else if (selected !== null && act === 'reload') E.apply(g, { t: 'reload', uid: selected });
 });
 
+// A sideways swipe turns the guidebook's page.
+let swipe: { x: number; y: number } | null = null;
+app.addEventListener('pointerdown', (ev) => { swipe = (ev.target as HTMLElement).closest('.guide-page') ? { x: ev.clientX, y: ev.clientY } : null; });
+app.addEventListener('pointerup', (ev) => {
+  const dx = swipe ? ev.clientX - swipe.x : 0;
+  if (swipe && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(ev.clientY - swipe.y))
+    app.querySelector<HTMLElement>(`[data-act="guide:${dx < 0 ? 'next' : 'prev'}"]`)?.click();
+  swipe = null;
+});
+
 app.addEventListener('input', (ev) => {
   const el = ev.target as HTMLInputElement;
   if (el.dataset.field === 'name') MP.setName(el.value);
   else if (el.dataset.field === 'code') MP.race.code = el.value.toUpperCase();
 });
-MP.begin((g) => { game = g; speed = 1; lobbyHelp = false; reset(); });
+MP.begin((g) => { game = g; speed = 1; lobbyHelp = false; guide = null; reset(); });
 MP.recover();
 
 function reset() {
