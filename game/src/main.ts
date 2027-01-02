@@ -177,12 +177,17 @@ function infoHtml(g: E.Game, wave: number) {
   return `<div class="card"><h3>${T('Đợt', 'Wave')} ${wave}${trait ? `: ${trait[lang]}` : ''}</h3>${trait ? `<p>${trait.help[lang]}</p>` : ''}${hasElement(g) ? `<p>${armorTag(w.armor)}. ${T('Sát thương', 'Damage')}: ${damageLine(w.armor)}</p>` : trait ? '' : `<p>${plain()}.</p>`}</div>`;
 }
 
+/** The elements a board holds, or the wave its first one comes; shown on one's own board and a watched one. */
+function ownHtml(g: E.Game) {
+  return hasElement(g)
+    ? `<span class="cell own" role="group" aria-label="${T('Nguyên tố đang sở hữu', 'Elements owned')}">${ELEMENTS.map((e) => `<i class="${g.levels[e] ? '' : 'none'}">${icon(e)}<b>${g.levels[e] || '–'}</b></i>`).join('')}</span>`
+    : `<span class="cell"><small>${T('Hệ sau', 'Element after')}</small><b>${mk('wave')}${Math.ceil(g.wave / RULES.pickEvery) * RULES.pickEvery}</b></span>`;
+}
+
 function topHtml(g: E.Game) {
   const w = E.waveOf(g), next = g.wave < E.totalWaves(g) ? E.waveOf(g, g.wave + 1) : null;
   const know = hasElement(g);
-  const own = know
-    ? `<span class="cell own" role="group" aria-label="${T('Nguyên tố đang sở hữu', 'Elements you own')}">${ELEMENTS.map((e) => `<i class="${g.levels[e] ? '' : 'none'}">${icon(e)}<b>${g.levels[e] || '–'}</b></i>`).join('')}</span>`
-    : `<span class="cell"><small>${T('Hệ sau', 'Element after')}</small><b>${mk('wave')}${Math.ceil(g.wave / RULES.pickEvery) * RULES.pickEvery}</b></span>`;
+  const own = ownHtml(g);
   const counts = `<span class="cell top"><b class="gold">${mk('wave')}${g.wave}/${E.totalWaves(g)}</b></span>
     <span class="cell top"><b>${mk('lives')}${g.lives}</b></span>
     <span class="cell top"><b>${mk('gold')}${g.gold}</b><small aria-label="${T('lãi', 'rate')} ${Math.round(E.interestRate(g) * 100)}%">+${Math.round(E.interestRate(g) * 100)}%</small></span>
@@ -343,8 +348,8 @@ function watchTopHtml(g: E.Game, wide: boolean) {
   const w = E.waveOf(g);
   const wave = `<b>${mk('wave')}${g.wave}/${E.totalWaves(g)}</b><small>${hasElement(g) ? armorTag(w.armor) : plain()}</small>`;
   const whose = `<b>${T('Sân của', 'Board of')} ${MP.watchedName()}</b>`;
-  if (wide) return `<div class="side-head"><div class="card">${wave}</div><div class="card">${whose}<small>${mk('lives')}${g.lives} · ${mk('gold')}${g.gold}</small></div></div>${unzoomHtml()}`;
-  return `<div class="chips"><span>${wave}</span><span><b>${mk('lives')}${g.lives}</b></span><span>${whose}<small>${mk('gold')}${g.gold}</small></span></div>${unzoomHtml()}`;
+  if (wide) return `<div class="side-head">${ownHtml(g)}<div class="card">${wave}</div><div class="card">${whose}<small>${mk('lives')}${g.lives} · ${mk('gold')}${g.gold}</small></div></div>${unzoomHtml()}`;
+  return `<div class="chips watch"><span>${wave}</span><span><b>${mk('lives')}${g.lives}</b></span><span>${whose}<small>${mk('gold')}${g.gold}</small></span>${ownHtml(g)}</div>${unzoomHtml()}`;
 }
 
 /** "?" outside a match: how a race works, and the tower guide. */

@@ -29,6 +29,12 @@ button.go .mk, button.danger .mk, .sheet .acts button.up .mk { fill: currentColo
 .chips > span { background: var(--card); border: 1px solid var(--line); border-radius: 4px; height: 36px; padding: 1px 8px; display: flex; flex-direction: column; justify-content: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .chips small { font-size: 10px; line-height: 12px; }
 .chips b { font-size: 13px; line-height: 16px; }
+/* A watched board: the elements share the top row; a long name gives way first. */
+.chips.watch > span:not(.cell) { min-width: 0; overflow: hidden; }
+.chips.watch > span:nth-child(3) { flex: 1; }
+.chips.watch > span:nth-child(3) b { overflow: hidden; text-overflow: ellipsis; }
+.chips.watch > .cell { flex: none; min-width: 64px; align-items: center; margin-left: auto; }
+.chips.watch > .cell.own { min-width: 104px; column-gap: 6px; padding: 1px 6px; }
 /* Equal cells: every counter and wave box is one column wide and 44px tall. */
 .hud, .side-head .strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 40px; gap: 4px; margin-bottom: 3px; }
 .side-head .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
