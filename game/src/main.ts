@@ -5,7 +5,7 @@ import { COUNTDOWN_MS } from '../server/room.ts';
 import { CYCLE, DIFFICULTY, ELEMENTS, ELEMENT_INFO, LENGTHS, RULES, TRAIT_INFO, type Armor, type Attack, type Difficulty, type Element, type LeakRule, type Length, type Trait } from './data.ts';
 import * as E from './engine.ts';
 import * as MP from './race.ts';
-import { TOWERS, UPGRADES, upgradePrice } from './towers.ts';
+import { CALIBRATION, TOWERS, UPGRADES, lineOf, upgradePrice } from './towers.ts';
 import { familyOf, isBig, type BanMode } from './bans.ts';
 import { clampView, onBoard, pinched, resetView, view, type Point, type View } from './zoom.ts';
 import { drawAura, drawBuff, drawCreeps, drawHeart, drawMotes, drawOrbs, drawPips, drawPosed, drawRipple, drawShots, drawUpgrade, resetAnim, seeAttack, upgradeHop } from './anim.ts';
@@ -256,16 +256,18 @@ function dockHtml(g: E.Game) {
 
 /** Damage per second on one creep, before counters. */
 const short = (n: number) => (n < 10000 ? `${Math.round(n)}` : `${Math.round(n / 1000)}k`);
-const atk = (id: string) => `<span class="atk">${mk('damage')}${short(TOWERS[id].dps)}</span>`;
+/** What a tower really does each second: the engine scales every line by its balance factor. */
+const realDps = (id: string) => TOWERS[id].dps * (CALIBRATION[lineOf(id)] ?? 1);
+const atk = (id: string) => `<span class="atk">${mk('damage')}${short(realDps(id))}</span>`;
 const WEAK_BASIC: [string, string] = ['Trụ nguyên tố mạnh hơn nhiều so với Cung, Pháo cùng số vàng.', 'Element towers hit far harder than Arrows and Cannons for the same gold.'];
 
 /** The same for every level of a tower, "6/10/27", for the tower lists. */
 function atkLevels(id: string) {
   const line = id.replace(/\d+$/, ''), all: string[] = [];
   for (let n = 1; Object.hasOwn(TOWERS, `${line}${n}`); n++) {
-    all.push(short(TOWERS[`${line}${n}`].dps));
+    all.push(short(realDps(`${line}${n}`)));
   }
-  return `<span class="atk">${mk('damage')}${all.join('/') || short(TOWERS[id].dps)}</span>`;
+  return `<span class="atk">${mk('damage')}${all.join('/') || short(realDps(id))}</span>`;
 }
 
 const counterLine = (id: string) => {
@@ -295,7 +297,7 @@ function towerHtml(g: E.Game, t: E.Tower) {
   const base = /^(arrow|cannon)/.test(t.id) ? towerName(t.id).split(' ')[0] : '';
   const short = (id: string) => (base ? towerName(id).replace(base, '').trim() : towerName(id));
   const nodes = options.map((o) => `<button data-act="choose:${o.id}" class="node${o.missing.length || o.banned ? ' off' : ''}" aria-pressed="${o === pickd}">${badge(o.id)}<b>${options.length === 1 ? towerName(o.id) : short(o.id)}</b><span>${icons(o.id)}</span><small>${o.banned ? `<em>${T('bị cấm', 'banned')}</em>` : o.missing.length ? `<em>${T('thiếu', 'needs')} ${need(o)}</em>` : `${mk('gold')}${o.price}`}</small></button>`).join('');
-  const dps = (id: string) => Math.round(TOWERS[id].dps);
+  const dps = (id: string) => Math.round(realDps(id));
   const about = pickd
     ? `${T('Lên', 'To')} ${towerName(pickd.id)}: ${T('sát thương', 'damage')} <strong>${dps(t.id)} → ${dps(pickd.id)}</strong>${T('/giây', '/s')}. ${TOWERS[pickd.id].desc?.[lang] ?? ''}`
     : `${dps(t.id)} ${T('sát thương/giây', 'damage/s')}${def.splash ? T(', nổ lan', ', splash') : ''}. ${def.desc?.[lang] ?? ''}`;
