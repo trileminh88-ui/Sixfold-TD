@@ -295,6 +295,12 @@ export function drawShots(ctx: CanvasRenderingContext2D, cell: number, size: num
         ctx.scale(big, big);
         ctx.translate(0, 10 * p);
       }
+      // approved as drawn but hard to make out on a phone
+      if (/^(L1|N1|thienloi|langlieu|kylan)/.test(s.id)) {
+        ctx.translate(0, -8 * p);
+        ctx.scale(1.4, 1.4);
+        ctx.translate(0, 8 * p);
+      }
       ctx.drawImage(img, frame * SIZE, 0, SIZE, SIZE, -48 * p, -68 * p, SIZE * p, SIZE * p);
       ctx.restore();
       return true;
@@ -602,4 +608,42 @@ function glow(ctx: CanvasRenderingContext2D, p: number, n: number, tier: number)
   ctx.fillStyle = shine;
   oval(ctx, 0, -10 * p, r, r);
   ctx.fill();
+}
+
+/** How far a charge or a clip has got: dots for the dragon's charge, leaves for the axe's clip. */
+export function drawPips(ctx: CanvasRenderingContext2D, lit: number, of: number, t: { x: number; y: number }, cell: number, leaf: boolean) {
+  const step = (cell * (leaf ? 1.9 : 2.2)) / of, r = step * 0.48, y = (t.y - 0.95) * cell;
+  const from = (t.x + 0.5) * cell - (step * (of - 1)) / 2;
+  ctx.fillStyle = 'rgba(12,20,14,0.75)';
+  ctx.fillRect(from - step / 2 - 2, y - r - 1.5, step * of + 4, r * 2 + 3);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#0c1c10';
+  for (let i = 0; i < of; i++) {
+    const x = from + i * step;
+    ctx.fillStyle = i < lit ? (leaf ? '#8ee05a' : '#c8fff0') : '#2a3a2c';
+    ctx.beginPath();
+    for (const [dx, dy] of leaf ? [[-1, 0], [0, -0.8], [1, 0], [0, 0.8]] : [[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]]) ctx.lineTo(x + dx * r, y + dy * r);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+/** Two balls of lightning going round the tower, as far out as they hit. */
+export function drawOrbs(ctx: CanvasRenderingContext2D, t: { x: number; y: number }, radius: number, time: number, cell: number, now: number) {
+  const turn = (now / 1000 / time) * Math.PI * 2;
+  const p = cell / 14;
+  for (let k = 0; k < 2; k++) {
+    for (let tail = 5; tail >= 0; tail--) {
+      const a = turn + k * Math.PI - tail * 0.09;
+      const x = (t.x + 0.5 + Math.cos(a) * radius) * cell, y = (t.y + 0.5 + Math.sin(a) * radius) * cell;
+      ctx.globalAlpha = 1 - tail * 0.16;
+      ctx.fillStyle = tail ? '#5ab4f0' : '#e8fbff';
+      ctx.beginPath();
+      ctx.arc(x, y, (tail ? 2.6 - tail * 0.35 : 3.4) * p, 0, Math.PI * 2);
+      ctx.fill();
+      if (!tail) { ctx.strokeStyle = '#2e82d0'; ctx.lineWidth = Math.max(1, p); ctx.stroke(); }
+    }
+  }
+  ctx.globalAlpha = 1;
 }

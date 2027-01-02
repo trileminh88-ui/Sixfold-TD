@@ -4,7 +4,7 @@ import { CYCLE, DIFFICULTY, ELEMENTS, ELEMENT_INFO, LENGTHS, RULES, TRAIT_INFO, 
 import * as E from './engine.ts';
 import * as MP from './race.ts';
 import { TOWERS, UPGRADES, upgradePrice } from './towers.ts';
-import { drawAura, drawBuff, drawCreeps, drawHeart, drawMotes, drawPosed, drawRipple, drawShots, drawUpgrade, resetAnim, seeAttack, upgradeHop } from './anim.ts';
+import { drawAura, drawBuff, drawCreeps, drawHeart, drawMotes, drawOrbs, drawPips, drawPosed, drawRipple, drawShots, drawUpgrade, resetAnim, seeAttack, upgradeHop } from './anim.ts';
 import { ambience, play, setSound, soundOn, unlock } from './sound.ts';
 import { drawMap, SKY_CELLS } from './board.ts';
 import './style.css';
@@ -106,6 +106,7 @@ let helpTab: 'guide' | 'towers' = 'guide';
 let finding: Element[] = []; // elements picked in the tower guide, oldest first
 let info: 'now' | 'next' | null = null; // the wave explanation card
 let choice: string | null = null; // upgrade highlighted in the tree
+let boughtAt = 0; // when the button last upgraded
 let tappedAt = 0; // when a branch was last tapped, to tell a double tap
 const DOUBLE_TAP = 350;
 let quitAsked = false;
@@ -197,7 +198,7 @@ function towerHtml(g: E.Game, t: E.Tower) {
   if (moving) return `<div class="bar"><b>${T('Chạm ô muốn dời tới', 'Tap the new cell')}</b><button data-act="move">${T('Thôi', 'Cancel')}</button></div>`;
   const def = TOWERS[t.id];
   const options = E.optionsFor(g, t.id);
-  const pickd = options.find((o) => o.id === choice);
+  const pickd = options.find((o) => o.id === choice) ?? (options.length === 1 ? options[0] : undefined);
   const ready = pickd && !pickd.missing.length && g.gold >= pickd.price;
   const need = (o: (typeof options)[number]) => o.missing.map((m) => `${elementName(m.element)} ${m.level}`).join(', ');
   // "Cung Quang IV" under "Cung III" only needs to say "Quang IV"
@@ -362,7 +363,12 @@ app.addEventListener('click', (ev) => {
     else choice = arg;
   }
   else if (act === 'upgrade') {
-    if (choice && selected !== null && E.apply(g, { t: 'upgrade', uid: selected, id: choice })) choice = null;
+    const tower = g.towers.find((t) => t.uid === selected);
+    const only = tower ? E.optionsFor(g, tower.id) : [];
+    const id = choice ?? (only.length === 1 ? only[0].id : null);
+    // a second tap on the button straight after an upgrade must not buy the next level too
+    const now = performance.now();
+    if (now - boughtAt >= DOUBLE_TAP && id && selected !== null && E.apply(g, { t: 'upgrade', uid: selected, id })) { choice = null; boughtAt = now; }
   }
   else if (act === 'pick') E.apply(g, { t: 'pick', choice: arg as Element | 'interest' });
   else if (act === 'start') { paused = false; info = null; E.apply(g, { t: 'start' }); }
@@ -569,6 +575,9 @@ function drawTower(t: E.Tower, cell: number) {
 
 const TRAIT_MARK: Record<Trait, string> = { revive: '+', shield: '', fast: '»', heal: '♥', decoy: '?' };
 
+// keep in step with the same query in style.css
+const wideScreen = matchMedia('(orientation: landscape) and (min-width: 900px) and (min-height: 600px)');
+
 function draw() {
   // The board takes the whole screen below the chips; the controls float over its lower edge.
   const ratio = window.devicePixelRatio || 1;
@@ -587,10 +596,14 @@ function draw() {
   // If a sheet would hide the chosen tower, the board slides up.
   const chosenTower = game?.towers.find((t) => t.uid === selected);
   const sheet = ui.sheet.firstElementChild;
-  const hidden = chosenTower && sheet && !moving ? top + (chosenTower.y + 4 + SKY_CELLS) * cell - sheet.getBoundingClientRect().top : 0;
+  const aside = wideScreen.matches; // the sheet is a side panel, on the side away from the tower
+  ui.sheet.classList.toggle('left', aside && !!chosenTower && chosenTower.x >= E.COLS / 2);
+  const hidden = chosenTower && sheet && !moving && !aside ? top + (chosenTower.y + 4 + SKY_CELLS) * cell - sheet.getBoundingClientRect().top : 0;
   // With the build tray open (or on a short screen) it also slides up so the buttons never cover the bottom lane.
   const dock = !sheet || sheet.classList.contains('tray') ? ui.dock.firstElementChild : null;
-  const covered = game && dock ? top + 4 + boardH - ui.dock.getBoundingClientRect().top : 0;
+  const edge = app.getBoundingClientRect().left + (app.clientWidth - w) / 2;
+  const box = dock ? ui.dock.getBoundingClientRect() : null;
+  const covered = game && box && box.left < edge + w && box.right > edge ? top + 4 + boardH - box.top : 0;
   canvas.style.left = `${(app.clientWidth - w) / 2}px`;
   canvas.style.top = `${top + 4 - Math.max(0, hidden, covered)}px`;
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -638,6 +651,12 @@ function draw() {
   }
   // back rows first, so a tall figure overlaps the row behind it
   for (const t of [...game.towers].sort((a, b) => a.y - b.y)) drawTower(t, cell);
+  for (const t of game.towers) {
+    const skill = TOWERS[t.id].skill;
+    if (skill?.t === 'charge') drawPips(ctx, t.count % skill.every, skill.every, t, cell, false);
+    if (skill?.t === 'reload') drawPips(ctx, t.ammo, skill.shots, t, cell, true);
+    if (skill?.t === 'orbs' && game.phase !== 'prep') drawOrbs(ctx, t, E.rangeOf(t.id), skill.time, cell, performance.now());
+  }
   // after every tower, so a tall neighbour cannot hide the sword
   for (const t of game.towers) {
     const from = t.damage && t.damage.until > game.ticks && game.towers.find((o) => o.uid === t.damage!.by);
@@ -757,7 +776,7 @@ function frame(now: number) {
   const open = ui.sheet.firstElementChild;
   ui.dock.className = leftHand ? 'left' : '';
   show(ui.dock, inMatch && game!.phase !== 'pick' && (!open || open.classList.contains('note') || open.classList.contains('tray') || open.classList.contains('bar')) ? dockHtml(game!) : '');
-  ui.dock.style.bottom = open ? `${ui.sheet.offsetHeight + 8}px` : '';
+  ui.dock.style.bottom = open && !wideScreen.matches ? `${ui.sheet.offsetHeight + 8}px` : '';
   show(ui.screen, screen);
   // typed text survives a redraw of the screen
   for (const el of ui.screen.querySelectorAll<HTMLInputElement>('input[data-field]')) {

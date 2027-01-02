@@ -149,3 +149,22 @@ button.wide { min-height: 52px; }
 .rivals > span { flex: none; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 2px 7px; font-size: 12px; line-height: 15px; white-space: nowrap; display: flex; flex-direction: column; justify-content: center; }
 .rivals small { font-size: 11px; line-height: 13px; }
 .rivals .out { opacity: .5; }
+
+/* iPad and desktop held sideways: the map keeps the whole height, controls and sheets sit beside it */
+@media (orientation: landscape) and (min-width: 900px) and (min-height: 600px) {
+  #app { max-width: min(100vw, calc(69vh + 330px)); }
+  #dock .ctl, #dock.left .ctl { flex-direction: column; align-items: stretch; }
+  #dock .rivals { flex-direction: column; }
+  #app:has(.tray) #dock { right: 82px; }
+  #app:has(.tray) #dock.left { right: auto; }
+  #sheet:has(.tray) { left: auto; top: 88px; width: 76px; }
+  .tray { flex-direction: column; height: 100%; border: 1px solid var(--line); }
+  .tray .slots { flex-direction: column; overflow-x: hidden; overflow-y: auto; min-height: 0; }
+  .tray .slot { flex: 0 0 auto; min-height: 66px; }
+  .tray .x { width: 100%; }
+  .tray .slot { white-space: normal; text-align: center; }
+  #sheet:has(.sheet) { left: auto; top: 88px; width: 270px; }
+  #sheet.left:has(.sheet) { left: 0; right: auto; }
+  .sheet, .sheet.lookup { height: 100%; max-height: 100%; border: 1px solid var(--gold); }
+  .sheet .body { flex: 1; min-height: 0; }
+}
