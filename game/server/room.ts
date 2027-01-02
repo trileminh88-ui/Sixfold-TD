@@ -7,7 +7,15 @@ export const BREAK_MS = 30_000; // after every 5th wave
 export const COUNTDOWN_MS = { easy: 20_000, normal: 15_000, hard: 10_000 } as const;
 
 export type Difficulty = keyof typeof COUNTDOWN_MS;
-export interface Settings { difficulty: Difficulty; leak: 'remove' | 'loop'; length: 'quick' | 'full' }
+export interface Settings {
+  difficulty: Difficulty; leak: 'remove' | 'loop'; length: 'quick' | 'full';
+  maxPlayers: 2 | 4 | 6 | 8;
+  /** Each player rolls their own elements, or everyone gets the same roll. */
+  elements: 'own' | 'same';
+  order: 'random' | 'fixed';
+  /** Listed in the lobby; otherwise only the code gets you in. */
+  public: boolean;
+}
 export const WAVES = { quick: 20, full: 60 } as const;
 
 export interface Player {
@@ -28,7 +36,7 @@ export interface Room {
 }
 
 export const newRoom = (code: string): Room => ({
-  code, phase: 'lobby', settings: { difficulty: 'normal', leak: 'remove', length: 'quick' }, players: [], host: 0, nextId: 1, seed: 0, wave: 0, waveAt: 0,
+  code, phase: 'lobby', settings: { difficulty: 'normal', leak: 'remove', length: 'quick', maxPlayers: 8, elements: 'own', order: 'random', public: false }, players: [], host: 0, nextId: 1, seed: 0, wave: 0, waveAt: 0,
 });
 
 export const cleanName = (raw: unknown) => String(raw ?? '').replace(/[\u0000-\u001f<>&"']/g, '').trim().slice(0, 16);
@@ -42,7 +50,7 @@ export function join(r: Room, name: unknown, token: unknown, newToken: string, n
   const old = r.players.find((p) => p.token === token);
   if (old) { old.offlineAt = null; return old; }
   if (r.phase !== 'lobby') return 'started';
-  if (r.players.length >= MAX_PLAYERS) return 'full';
+  if (r.players.length >= (r.settings.maxPlayers ?? MAX_PLAYERS)) return 'full';
   const n = cleanName(name);
   if (!n || r.players.some((p) => p.name.toLowerCase() === n.toLowerCase())) return 'name';
   const p: Player = { id: r.nextId++, token: newToken, name: n, ready: false, offlineAt: null, wave: 1, cleared: 0, lives: 20, gold: 0, towers: [], out: false, outAt: 0 };
@@ -77,6 +85,10 @@ export function configure(r: Room, id: number, s: Partial<Settings>): boolean {
   if (s.difficulty && s.difficulty in COUNTDOWN_MS) r.settings.difficulty = s.difficulty;
   if (s.leak === 'remove' || s.leak === 'loop') r.settings.leak = s.leak;
   if (s.length && s.length in WAVES) r.settings.length = s.length;
+  if ([2, 4, 6, 8].includes(s.maxPlayers!)) r.settings.maxPlayers = s.maxPlayers!;
+  if (s.elements === 'own' || s.elements === 'same') r.settings.elements = s.elements;
+  if (s.order === 'random' || s.order === 'fixed') r.settings.order = s.order;
+  if (typeof s.public === 'boolean') r.settings.public = s.public;
   return true;
 }
 
@@ -147,3 +159,16 @@ export const view = (r: Room, now: number) => ({
   players: r.players.map(({ token: _, offlineAt, outAt: __, ...p }) => ({ ...p, online: offlineAt === null })),
   ranking: r.phase === 'done' ? ranking(r) : undefined,
 });
+
+/** The room's line in the lobby list, or null when it should not be shown. */
+export function listing(r: Room) {
+  const here = r.players.filter((p) => p.offlineAt === null);
+  if (!r.settings.public || r.phase === 'done' || !here.length) return null;
+  return {
+    code: r.code, host: r.players.find((p) => p.id === r.host)?.name ?? here[0].name,
+    difficulty: r.settings.difficulty, elements: r.settings.elements, length: r.settings.length,
+    count: r.players.length, max: r.settings.maxPlayers, live: r.phase === 'race',
+    wave: r.wave, alive: r.players.filter((p) => !p.out).length,
+  };
+}
+export type Listing = NonNullable<ReturnType<typeof listing>>;

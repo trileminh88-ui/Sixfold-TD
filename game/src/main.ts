@@ -268,8 +268,9 @@ function sheetHtml(g: E.Game) {
 function screenHtml() {
   const g = game;
   const group = (label: string, body: string) => `<p>${label}</p><div class="row">${body}</div>`;
-  if (MP.race.open && (!g || !MP.inRace())) {
+  if (!MP.inRace() && (MP.race.room || (!g && MP.race.screen !== 'solo'))) {
     return MP.lobbyHtml(T, btn, {
+      lang,
       lengths: (Object.keys(LENGTHS) as Length[]).map((l) => [l, LENGTHS[l][lang]]),
       difficulties: (Object.keys(DIFFICULTY) as Difficulty[]).map((d) => [d, DIFFICULTY[d][lang]]),
     });
@@ -281,7 +282,7 @@ function screenHtml() {
       ${group(T('Quái đi hết đường thì mất 1 mạng và…', 'A creep that gets through costs 1 life and…'), btn('leak:remove', T('biến mất', 'is gone'), { on: setup.leak === 'remove' }) + btn('leak:loop', T('đi lại từ đầu', 'walks again'), { on: setup.leak === 'loop' }))}
       ${group(T('Nguyên tố', 'Elements'), btn('el:random', T('ngẫu nhiên', 'random'), { on: setup.randomElements }) + btn('el:pick', T('tự chọn', 'pick'), { on: !setup.randomElements }))}
       ${group(T('Thứ tự đợt', 'Wave order'), btn('order:random', T('ngẫu nhiên', 'random'), { on: setup.randomWaves }) + btn('order:fixed', T('cố định', 'fixed'), { on: !setup.randomWaves }))}
-      <div class="row">${btn('new', T('Chơi đơn', 'Play solo'), { cls: 'go wide' })}</div><div class="row">${btn('mp:open', T('Chơi nhiều người', 'Multiplayer'), { cls: 'wide' })}</div></div>`;
+      <div class="row">${btn('new', T('Chơi đơn', 'Play solo'), { cls: 'go wide' })}</div><div class="row">${btn('mp:home', T('Quay lại', 'Back'), { cls: 'wide' })}</div></div>`;
   }
   if (MP.inRace() && (g.phase === 'won' || g.phase === 'lost')) {
     return `<div class="page">${MP.resultHtml(T)}<div class="row">${btn('menu', T('Rời phòng', 'Leave room'), { cls: 'go wide' })}</div></div>`;
@@ -329,19 +330,31 @@ app.addEventListener('click', (ev) => {
   else if (act === 'new') { game = E.createGame({ ...setup, seed: Math.floor(Math.random() * 2 ** 31) }); reset(); }
   else if (act === 'menu') {
     if (g && (g.phase === 'prep' || g.phase === 'wave') && !quitAsked) quitAsked = true;
-    else { if (MP.inRace()) { MP.quit(); MP.race.open = false; } game = null; reset(); }
+    else { if (MP.inRace()) { MP.quit(); MP.race.screen = 'lobby'; } game = null; reset(); }
   } else if (act === 'mp') {
-    if (arg === 'open') MP.race.open = true;
-    else if (arg === 'back') { MP.quit(); MP.race.open = false; }
-    else if (arg === 'leave') MP.quit();
+    const mp = MP.race;
+    if (arg === 'sign') MP.sign();
+    else if (arg === 'solo') mp.screen = 'solo';
+    else if (arg === 'home' || arg === 'rename') { mp.screen = 'entry'; mp.code = ''; mp.error = ''; }
+    else if (arg === 'lobby') { mp.screen = 'lobby'; mp.error = ''; }
+    else if (arg === 'new') { mp.screen = 'create'; mp.error = ''; }
+    else if (arg === 'leave') { MP.quit(); mp.screen = 'lobby'; mp.code = ''; }
     else if (arg === 'create') void MP.create();
     else if (arg === 'join') MP.enter();
+    else if (arg === 'copy') void MP.copyLink();
     else if (arg === 'start') MP.start();
-    else if (arg === 'ready') MP.ready(!MP.race.room?.players.find((p) => p.id === MP.race.you)?.ready);
+    else if (arg === 'ready') MP.ready(!mp.room?.players.find((p) => p.id === mp.you)?.ready);
+    else if (arg === 'open') mp.openOnly = !mp.openOnly;
+    else if (arg === 'prev') mp.page--;
+    else if (arg === 'next') mp.page++;
   } else if (act === 'mpkick') MP.kick(Number(arg));
-  else if (act === 'mplen') MP.configure({ length: arg as Length });
-  else if (act === 'mpdiff') MP.configure({ difficulty: arg as Difficulty });
-  else if (act === 'mpleak') MP.configure({ leak: arg as LeakRule });
+  else if (act === 'mpgo') { MP.race.code = arg; MP.enter(); }
+  else if (act === 'mptab') { MP.race.tab = arg as 'waiting' | 'live'; MP.race.page = 0; }
+  else if (act === 'mplevel') { MP.race.level = arg as typeof MP.race.level; MP.race.page = 0; }
+  else if (act === 'mpset') {
+    const [key, value] = arg.split('=');
+    Object.assign(MP.race.draft, { [key]: key === 'maxPlayers' ? Number(value) : key === 'public' ? value === 'true' : value });
+  }
   else if (act === 'mpnone') return; else if (act === 'speed') speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;
   else if (act === 'pause') paused = !paused;
   else if (act === 'help') { help = !help; info = null; deselect(); }

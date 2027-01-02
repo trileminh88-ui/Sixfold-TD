@@ -1,20 +1,28 @@
 // Multiplayer client: talks to the room server, draws the lobby, and keeps this player's board on the room's clock.
 // The screens here are a working first pass; the design-system styling comes after.
 import * as E from './engine.ts';
-import type { Room, Settings } from '../server/room.ts';
-import type { view } from '../server/room.ts';
+import type { Listing, Settings, view } from '../server/room.ts';
 
 type View = ReturnType<typeof view>;
 type T = (vi: string, en: string) => string;
 
 const store = (k: string, v?: string) => { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k) ?? ''; } catch { return ''; } };
 
+const invite = (() => { try { return (new URLSearchParams(location.search).get('room') ?? '').toUpperCase().slice(0, 5); } catch { return ''; } })();
+
 export const race = {
-  open: false, // the multiplayer screens are showing
+  screen: 'entry' as 'entry' | 'solo' | 'lobby' | 'create',
+  tab: 'waiting' as 'waiting' | 'live',
+  level: 'all' as 'all' | Settings['difficulty'],
+  openOnly: true,
+  page: 0,
+  list: [] as Listing[],
+  draft: { maxPlayers: 8, difficulty: 'normal', length: 'quick', elements: 'own', order: 'random', leak: 'remove', public: false } as Settings,
+  copied: false,
   room: null as View | null,
   you: 0,
   name: store('sixfold-name'),
-  code: '',
+  code: invite,
   error: '' as '' | 'net' | 'full' | 'started' | 'name' | 'missing' | 'kicked',
   asked: 0, // the seat the host tapped once to remove
   busy: false,
@@ -25,6 +33,7 @@ let onBegin: (g: E.Game) => void = () => {};
 let deadline = 0; // when the scheduled wave is due, on this device's clock
 let sent = 0; // waves already reported as cleared
 let reportedAt = 0;
+let listedAt = 0; // when the lobby list was last asked for
 
 const send = (m: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 const tokenKey = (code: string) => `sixfold-seat-${code}`;
@@ -38,7 +47,8 @@ export function quit() {
   ws = null;
   old?.close();
   game = null;
-  Object.assign(race, { room: null, you: 0, error: '', busy: false, asked: 0 });
+  Object.assign(race, { room: null, you: 0, error: '', busy: false, asked: 0, copied: false });
+  listedAt = 0;
 }
 
 function connect(code: string) {
@@ -62,7 +72,7 @@ function receive(code: string, m: any) {
   else if (m.t === 'refused') { race.error = m.why; race.busy = false; race.room = null; const old = ws; ws = null; old?.close(); }
   else if (m.t === 'begin') {
     const s = m.settings as Settings;
-    game = E.createGame({ ...s, seed: m.seed, randomElements: true, randomWaves: true, race: true, player: race.you });
+    game = E.createGame({ difficulty: s.difficulty, leak: s.leak, length: s.length, seed: m.seed, randomElements: true, randomWaves: s.order !== 'fixed', race: true, player: s.elements === 'same' ? undefined : race.you });
     sent = 0;
     onBegin(game);
   } else if (m.t === 'room') {
@@ -76,7 +86,7 @@ export async function create() {
   race.busy = true;
   race.error = '';
   try {
-    const res = await fetch('/api/rooms', { method: 'POST' });
+    const res = await fetch('/api/rooms', { method: 'POST', body: JSON.stringify(race.draft) });
     const { code } = (await res.json()) as { code: string };
     if (!code) throw new Error('no code');
     race.code = code;
@@ -95,7 +105,21 @@ export function enter() {
 
 export function setName(v: string) { race.name = v.slice(0, 16); store('sixfold-name', race.name); }
 export const ready = (on: boolean) => send({ t: 'ready', on });
-export const configure = (s: Partial<Room['settings']>) => send({ t: 'settings', ...s });
+
+/** Past the name screen: into the lobby, or straight into the room an invite link named. */
+export function sign() {
+  if (!race.name.trim()) { race.error = 'name'; return; }
+  race.screen = 'lobby';
+  race.error = '';
+  listedAt = 0;
+  if (race.code.length === 5) enter();
+}
+async function refresh() {
+  try { race.list = ((await (await fetch('/api/rooms')).json()) as { rooms: Listing[] }).rooms; } catch { /* the next try may work */ }
+}
+export async function copyLink() {
+  try { await navigator.clipboard.writeText(`${location.origin}/?room=${race.room?.code}`); race.copied = true; } catch { /* the code is on screen */ }
+}
 export const start = () => send({ t: 'start' });
 /** Two taps on the same seat remove it. */
 export function kick(id: number) {
@@ -109,6 +133,7 @@ const called = (g: E.Game) => (g.phase === 'wave' ? g.wave : g.wave - 1);
 
 /** Call every frame: starts the waves the room has scheduled and reports the board. */
 export function tick(g: E.Game | null, now: number) {
+  if (!g && !race.room && race.screen === 'lobby' && (!listedAt || now - listedAt > 5000)) { listedAt = now; void refresh(); }
   const room = race.room;
   if (!g || g !== game || !room || room.phase !== 'race' || g.phase === 'lost') {
     if (g && g === game && g.phase === 'lost' && reportedAt) { report(g); reportedAt = 0; }
@@ -161,29 +186,86 @@ const ERRORS: Record<Exclude<typeof race.error, ''>, [string, string]> = {
 };
 
 type Btn = (act: string, label: string, opt?: { on?: boolean; off?: boolean; cls?: string }) => string;
+export interface Bits { lang: string; lengths: [string, string][]; difficulties: [string, string][] }
 
-/** The entry screen, or the room's waiting screen. */
-export function lobbyHtml(t: T, btn: Btn, levels: { lengths: [string, string][]; difficulties: [string, string][] }) {
-  const err = race.error ? `<p class="err" role="alert">${t(...ERRORS[race.error])}</p>` : '';
-  const room = race.room;
-  if (!room) {
-    return `<div class="page"><h1>${t('Chơi nhiều người', 'Multiplayer')}</h1><p>${t('Đua sống sót, tối đa 8 người.', 'Survival race for up to 8 players.')}</p>
-      <label>${t('Tên của bạn', 'Your name')}<input data-field="name" maxlength="16" autocomplete="nickname"></label>
-      <div class="row">${btn('mp:create', t('Tạo phòng', 'Create a room'), { cls: 'go wide', off: race.busy })}</div>
-      <label>${t('Mã phòng', 'Room code')}<input data-field="code" maxlength="5" autocapitalize="characters" autocomplete="off"></label>
-      <div class="row">${btn('mp:join', t('Vào phòng', 'Join'), { cls: 'wide', off: race.busy })}</div>${err}
-      <div class="row">${btn('mp:back', t('Quay lại', 'Back'))}</div></div>`;
-  }
+const back = (t: T, btn: Btn, act: string) => btn(act, `<svg viewBox="0 0 24 24" width="20" height="20" role="img" aria-label="${t('Quay lại', 'Back')}" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>`, { cls: 'sx-icon' });
+const other = (btn: Btn, lang: string) => btn(`lang:${lang === 'vi' ? 'en' : 'vi'}`, lang === 'vi' ? 'EN' : 'VI', { cls: 'sx-icon' });
+const errorLine = (t: T) => (race.error ? `<p class="err" role="alert">${t(...ERRORS[race.error])}</p>` : '');
+const LOGO = `<svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true">${[[48, 12, 'light'], [79, 30, 'dark'], [79, 66, 'water'], [48, 84, 'fire'], [17, 66, 'nature'], [17, 30, 'earth']].map(([x, y, e]) => `<circle cx="${x}" cy="${y}" r="11" style="fill:var(--el-${e})"/>`).join('')}</svg>`;
+const DOTS = ['water', 'fire', 'nature', 'light', 'dark', 'earth', 'water', 'fire'];
+const PAGE = 5;
+
+const elementsName = (t: T, e: Settings['elements']) => (e === 'same' ? t('bốc giống nhau', 'same rolls') : t('bốc riêng', 'own rolls'));
+
+function entryHtml(t: T, btn: Btn, bits: Bits) {
+  return `<div class="page col"><div class="head end">${other(btn, bits.lang)}</div>
+    <div class="hero">${LOGO}<h1>Sixfold TD</h1><p class="dim">${t('Đua thủ thành, tối đa 8 người', 'Tower defense race, up to 8 players')}</p></div>
+    <label>${t('Tên khi chơi', 'Player name')}<input data-field="name" maxlength="16" autocomplete="nickname" placeholder="${t('Ví dụ: Minh', 'Example: Minh')}"></label>
+    ${race.code.length === 5 ? `<p class="dim">${t('Bạn được mời vào phòng', 'You are invited to room')} <b>${esc(race.code)}</b></p>` : ''}
+    ${btn('mp:sign', t('Chơi ngay (khách)', 'Play now (guest)'), { cls: 'go wide' })}${errorLine(t)}
+    <div class="grow"></div>${btn('mp:solo', t('Chơi đơn', 'Play solo'), { cls: 'wide' })}</div>`;
+}
+
+function lobbyListHtml(t: T, btn: Btn, bits: Bits) {
+  const waiting = race.list.filter((r) => !r.live), live = race.list.filter((r) => r.live);
+  const rooms = (race.tab === 'live' ? live : waiting)
+    .filter((r) => (race.level === 'all' || r.difficulty === race.level) && (race.tab === 'live' || !race.openOnly || r.count < r.max));
+  const pages = Math.max(1, Math.ceil(rooms.length / PAGE));
+  race.page = Math.min(race.page, pages - 1);
+  const level = (d: string) => bits.difficulties.find(([k]) => k === d)?.[1] ?? d;
+  const row = (r: Listing) => {
+    const words = `<span class="grow"><b>${t('Phòng của', 'Room of')} ${esc(r.host)}</b><small>${level(r.difficulty)} · ${r.live ? `${t('đợt', 'wave')} ${r.wave}` : elementsName(t, r.elements)}</small></span>`;
+    // watching a running race comes next; until then the row only shows it
+    return r.live ? `<div class="room">${words}<small>${t('còn', 'left')} ${r.alive}/${r.count}</small></div>`
+      : btn(`mpgo:${r.code}`, `${words}<b>${r.count}/${r.max}</b><span class="enter">${t('Vào', 'Join')}</span>`, { cls: 'room', off: race.busy || r.count >= r.max });
+  };
+  const empty = race.tab === 'live' ? t('Chưa có trận nào đang đấu.', 'No race is running.') : t('Chưa có phòng công khai. Tạo một phòng đi.', 'No public rooms yet. Create one.');
+  return `<div class="page col"><div class="head"><h1 class="grow">${t('Sảnh', 'Lobby')}</h1>${btn('mp:rename', esc(race.name))}${other(btn, bits.lang)}</div>
+    <div class="head">${btn('mp:new', t('Tạo phòng', 'Create room'), { cls: 'go' })}<input class="grow" data-field="code" maxlength="5" autocapitalize="characters" autocomplete="off" aria-label="${t('Nhập mã phòng', 'Room code')}" placeholder="${t('Nhập mã phòng', 'Room code')}">${btn('mp:join', t('Vào', 'Join'), { off: race.busy })}</div>${errorLine(t)}
+    <nav class="tabs">${btn('mptab:waiting', `${t('Đang chờ', 'Waiting')} · ${waiting.length}`, { on: race.tab === 'waiting' })}${btn('mptab:live', `${t('Đang đấu', 'Playing')} · ${live.length}`, { on: race.tab === 'live' })}</nav>
+    <div class="head"><div class="seg grow">${[['all', t('Tất cả', 'All')], ...bits.difficulties].map(([k, label]) => btn(`mplevel:${k}`, label, { on: race.level === k })).join('')}</div>${race.tab === 'waiting' ? btn('mp:open', `${race.openOnly ? '✓ ' : ''}${t('Còn chỗ', 'Open')}`, { on: race.openOnly }) : ''}</div>
+    ${rooms.length ? `<div class="list">${rooms.slice(race.page * PAGE, (race.page + 1) * PAGE).map(row).join('')}</div>` : `<p class="dim">${empty}</p>`}
+    <div class="grow"></div>
+    <div class="head between">${btn('mp:prev', `‹ ${t('Trước', 'Prev')}`, { off: race.page === 0 })}<span class="dim">${t('Trang', 'Page')} ${race.page + 1} / ${pages}</span>${btn('mp:next', `${t('Sau', 'Next')} ›`, { off: race.page >= pages - 1 })}</div>
+    ${btn('mp:solo', t('Chơi đơn', 'Play solo'), { cls: 'wide' })}</div>`;
+}
+
+function createHtml(t: T, btn: Btn, bits: Bits) {
+  const d = race.draft;
+  const field = (label: string, key: keyof Settings, list: [string, string][]) =>
+    `<div class="field"><span class="dim">${label}</span><div class="seg">${list.map(([k, text]) => btn(`mpset:${key}=${k}`, text, { on: String(d[key]) === k })).join('')}</div></div>`;
+  return `<div class="page col"><div class="head">${back(t, btn, 'mp:lobby')}<h1 class="grow">${t('Tạo phòng', 'Create room')}</h1>${other(btn, bits.lang)}</div>
+    ${field(t('Số người tối đa', 'Players'), 'maxPlayers', [['2', '2'], ['4', '4'], ['6', '6'], ['8', '8']])}
+    ${field(t('Độ dài', 'Length'), 'length', bits.lengths)}
+    ${field(t('Độ khó', 'Difficulty'), 'difficulty', bits.difficulties)}
+    ${field(t('Nguyên tố', 'Elements'), 'elements', [['own', t('Bốc riêng', 'Own rolls')], ['same', t('Bốc giống nhau', 'Same rolls')]])}
+    ${field(t('Thứ tự đợt (giống nhau cả phòng)', 'Wave order (same for all)'), 'order', [['random', t('Ngẫu nhiên', 'Random')], ['fixed', t('Cố định', 'Fixed')]])}
+    ${field(t('Quái lọt hết đường', 'A creep that gets through'), 'leak', [['remove', t('Biến mất', 'Is gone')], ['loop', t('Đi lại từ đầu', 'Walks again')]])}
+    ${field(t('Ai vào được', 'Who can join'), 'public', [['false', t('Có mã', 'With the code')], ['true', t('Công khai', 'Public')]])}
+    ${errorLine(t)}<div class="grow"></div>${btn('mp:create', t('Tạo phòng', 'Create room'), { cls: 'go wide', off: race.busy })}</div>`;
+}
+
+function roomHtml(t: T, btn: Btn, bits: Bits, room: View) {
   const host = room.host === race.you;
   const me = room.players.find((p) => p.id === race.you);
-  const waiting = room.players.filter((p) => p.online && p.id !== room.host && !p.ready).length;
-  const canStart = room.players.filter((p) => p.online).length >= 2 && !waiting;
   const s = room.settings;
-  const pick = (act: string, list: [string, string][], cur: string) => `<div class="row">${list.map(([k, label]) => btn(`${act}:${k}`, label, { on: k === cur, off: !host })).join('')}</div>`;
-  return `<div class="page"><h2>${t('Mã phòng', 'Room code')}</h2><p class="code">${room.code}</p><p>${t('Gửi mã này cho bạn bè.', 'Share this code with your friends.')}</p>
-    <ul class="board">${room.players.map((p) => `<li class="${p.id === race.you ? 'me-row' : ''}"><span>${esc(p.name)}</span><span>${p.id === room.host ? t('chủ phòng', 'host') : p.ready ? t('sẵn sàng', 'ready') : t('chờ', 'waiting')}${host && p.id !== race.you ? ' ' + btn(`mpkick:${p.id}`, trash(t('Xóa khỏi phòng', 'Remove from room')) + (race.asked === p.id ? ' ?' : ''), { cls: race.asked === p.id ? 'kick danger' : 'kick' }) : ''}</span></li>`).join('')}</ul>
-    ${pick('mplen', levels.lengths, s.length)}${pick('mpdiff', levels.difficulties, s.difficulty)}
-    ${pick('mpleak', [['remove', t('Quái lọt: biến mất', 'Leaks vanish')], ['loop', t('Đi lại từ đầu', 'Walk again')]], s.leak)}
-    <div class="row">${host ? btn('mp:start', canStart ? t('Bắt đầu', 'Start') : room.players.length < 2 ? t('Cần ít nhất 2 người', 'Needs 2 players') : t('Chờ mọi người sẵn sàng', 'Waiting for ready'), { cls: 'go wide', off: !canStart }) : btn('mp:ready', me?.ready ? t('Bỏ sẵn sàng', 'Not ready') : t('Sẵn sàng', 'Ready'), { cls: 'go wide' })}</div>
-    <div class="row">${btn('mp:leave', t('Rời phòng', 'Leave room'))}</div></div>`;
+  const name = room.players.find((p) => p.id === room.host)?.name ?? '';
+  const ready = room.players.filter((p) => p.id === room.host || p.ready).length;
+  const canStart = room.players.filter((p) => p.online).length >= 2 && !room.players.some((p) => p.online && p.id !== room.host && !p.ready);
+  const label = (list: [string, string][], k: string) => list.find(([key]) => key === k)?.[1] ?? k;
+  const rows = room.players.map((p, i) => `<li class="${p.id === race.you ? 'me-row' : ''}"><span class="dot lg" style="background:var(--el-${DOTS[i]})"></span><span class="grow">${esc(p.name)}${p.id === race.you ? ` (${t('bạn', 'you')})` : ''}</span><span class="${p.ready && p.id !== room.host ? 'ok' : 'dim'}">${p.id === room.host ? t('Chủ phòng', 'Host') : p.ready ? t('Sẵn sàng', 'Ready') : t('Chưa sẵn sàng', 'Not ready')}</span>${host && p.id !== race.you ? btn(`mpkick:${p.id}`, trash(t('Xóa khỏi phòng', 'Remove from room')) + (race.asked === p.id ? ' ?' : ''), { cls: race.asked === p.id ? 'kick danger' : 'kick' }) : ''}</li>`).join('');
+  const empty = `<li class="empty">${t('Chỗ trống', 'Empty seat')}</li>`.repeat(Math.max(0, s.maxPlayers - room.players.length));
+  const go = host
+    ? btn('mp:start', canStart ? t('Bắt đầu', 'Start') : room.players.length < 2 ? t('Cần ít nhất 2 người', 'Needs 2 players') : `${t('Chờ mọi người sẵn sàng', 'Waiting for ready')} (${ready}/${room.players.length})`, { cls: 'go wide', off: !canStart })
+    : btn('mp:ready', me?.ready ? t('Bỏ sẵn sàng', 'Not ready') : t('Sẵn sàng', 'Ready'), { cls: 'go wide' });
+  return `<div class="page col"><div class="head">${back(t, btn, 'mp:leave')}<h1 class="grow">${t('Phòng của', 'Room of')} ${esc(name)}</h1>${other(btn, bits.lang)}</div>
+    <div class="card head"><div class="grow"><span class="dim">${t('Mã phòng', 'Room code')}</span><b class="code">${room.code}</b></div>${btn('mp:copy', race.copied ? t('Đã chép', 'Copied') : t('Chép liên kết', 'Copy link'))}</div>
+    <p class="dim">${[label(bits.difficulties, s.difficulty), label(bits.lengths, s.length), elementsName(t, s.elements), s.order === 'fixed' ? t('đợt cố định', 'fixed waves') : t('đợt ngẫu nhiên', 'random waves'), s.leak === 'loop' ? t('quái đi lại', 'leaks walk again') : t('quái lọt biến mất', 'leaks vanish'), s.public ? t('công khai', 'public') : t('có mã', 'code only')].join(' · ')}</p>
+    <ul class="board">${rows}${empty}</ul>${errorLine(t)}<div class="grow"></div>${go}</div>`;
+}
+
+/** The screen for wherever the player is outside a match. */
+export function lobbyHtml(t: T, btn: Btn, bits: Bits) {
+  if (race.room) return roomHtml(t, btn, bits, race.room);
+  return race.screen === 'lobby' ? lobbyListHtml(t, btn, bits) : race.screen === 'create' ? createHtml(t, btn, bits) : entryHtml(t, btn, bits);
 }
