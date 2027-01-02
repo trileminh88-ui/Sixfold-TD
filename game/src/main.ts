@@ -5,6 +5,7 @@ import { CYCLE, DIFFICULTY, ELEMENTS, ELEMENT_INFO, LENGTHS, RULES, TRAIT_INFO, 
 import * as E from './engine.ts';
 import * as MP from './race.ts';
 import { TOWERS, UPGRADES, upgradePrice } from './towers.ts';
+import { familyOf, isBig, type BanMode } from './bans.ts';
 import { clampView, onBoard, pinched, resetView, view, type Point, type View } from './zoom.ts';
 import { drawAura, drawBuff, drawCreeps, drawHeart, drawMotes, drawOrbs, drawPips, drawPosed, drawRipple, drawShots, drawUpgrade, resetAnim, seeAttack, upgradeHop } from './anim.ts';
 import { ambience, play, setSound, soundOn, unlock } from './sound.ts';
@@ -152,8 +153,11 @@ function topHtml(g: E.Game) {
     <span><small>${T('Vàng', 'Gold')} · ${T('lãi', 'rate')} ${Math.round(E.interestRate(g) * 100)}%</small><b>${g.gold}</b></span>
     ${isWide() ? '' : own}
     <button data-act="help" class="help" aria-label="${T('Cách chơi', 'How to play')}" aria-pressed="${help}">?</button></div>`;
+  const heard = g.config.race ? MP.notice(performance.now()) : undefined;
+  const newsLine = heard ? MP.newsHtml(T, badge(heard.id), towerName(heard.id).replace(/ I$/, '')) : '';
   const rest = `<div class="strip"><button data-act="info:now" class="now" style="border-color:${colorOf(w.armor)}"><span>${armorTag(w.armor)} ⓘ</span><span class="dmg">${damageLine(w.armor)}</span>${w.trait ? `<span class="trait">${TRAIT_INFO[w.trait][lang]}</span>` : ''}</button>
     ${next ? `<button data-act="info:next" class="next"><small>${T('Tiếp', 'Next')} ${g.wave + 1}</small>${armorTag(next.armor)}<span>${next.trait ? TRAIT_INFO[next.trait][lang] : ''}</span></button>` : ''}</div>
+    ${newsLine}
     ${info && (info === 'now' || next) ? infoHtml(g, g.wave + (info === 'next' ? 1 : 0)) : toast ? `<div class="card toast"><h3>${toast.title}</h3><p>${toast.text}</p></div>` : ''}`;
   return isWide() ? `${chips}<div class="side-head">${own}${rest}${noteHtml()}</div>${unzoomHtml()}` : chips + rest + noteHtml() + unzoomHtml();
 }
@@ -219,17 +223,17 @@ function towerHtml(g: E.Game, t: E.Tower) {
   const def = TOWERS[t.id];
   const options = E.optionsFor(g, t.id);
   const pickd = options.find((o) => o.id === choice) ?? (options.length === 1 ? options[0] : undefined);
-  const ready = pickd && !pickd.missing.length && g.gold >= pickd.price;
+  const ready = pickd && !pickd.banned && !pickd.missing.length && g.gold >= pickd.price;
   const need = (o: (typeof options)[number]) => o.missing.map((m) => `${elementName(m.element)} ${m.level}`).join(', ');
   // "Cung Quang IV" under "Cung III" only needs to say "Quang IV"
   const base = /^(arrow|cannon)/.test(t.id) ? towerName(t.id).split(' ')[0] : '';
   const short = (id: string) => (base ? towerName(id).replace(base, '').trim() : towerName(id));
-  const nodes = options.map((o) => `<button data-act="choose:${o.id}" class="node${o.missing.length ? ' off' : ''}" aria-pressed="${o === pickd}">${badge(o.id)}<b>${options.length === 1 ? towerName(o.id) : short(o.id)}</b><span>${icons(o.id)}</span><small>${o.missing.length ? `<em>${T('thiếu', 'needs')} ${need(o)}</em>` : o.price}</small></button>`).join('');
+  const nodes = options.map((o) => `<button data-act="choose:${o.id}" class="node${o.missing.length || o.banned ? ' off' : ''}" aria-pressed="${o === pickd}">${badge(o.id)}<b>${options.length === 1 ? towerName(o.id) : short(o.id)}</b><span>${icons(o.id)}</span><small>${o.banned ? `<em>${T('bị cấm', 'banned')}</em>` : o.missing.length ? `<em>${T('thiếu', 'needs')} ${need(o)}</em>` : o.price}</small></button>`).join('');
   const dps = (id: string) => Math.round(TOWERS[id].dps);
   const about = pickd
     ? `${T('Lên', 'To')} ${towerName(pickd.id)}: ${T('sát thương', 'damage')} <strong>${dps(t.id)} → ${dps(pickd.id)}</strong>${T('/giây', '/s')}. ${TOWERS[pickd.id].desc?.[lang] ?? ''}`
     : `${dps(t.id)} ${T('sát thương/giây', 'damage/s')}${def.splash ? T(', nổ lan', ', splash') : ''}. ${def.desc?.[lang] ?? ''}`;
-  const up = !options.length ? '' : `<button data-act="upgrade" class="up" ${ready ? '' : 'disabled'}>${!pickd ? T('Chọn một nhánh', 'Pick a branch') : pickd.missing.length ? `${T('Cần', 'Needs')} ${need(pickd)}` : ready ? `${T('Nâng cấp', 'Upgrade')} · ${pickd.price} ${T('vàng', 'gold')}` : `${T('Thiếu vàng: cần', 'Need')} ${pickd.price}`}</button>`;
+  const up = !options.length ? '' : `<button data-act="upgrade" class="up" ${ready ? '' : 'disabled'}>${!pickd ? T('Chọn một nhánh', 'Pick a branch') : pickd.banned ? T('Bị cấm trận này', 'Banned this match') : pickd.missing.length ? `${T('Cần', 'Needs')} ${need(pickd)}` : ready ? `${T('Nâng cấp', 'Upgrade')} · ${pickd.price} ${T('vàng', 'gold')}` : `${T('Thiếu vàng: cần', 'Need')} ${pickd.price}`}</button>`;
   const acts = [
     up,
     def.skill?.t === 'reload' ? `<button data-act="reload" ${t.ammo >= def.skill.shots ? 'disabled' : ''}>${T('Nạp đạn', 'Reload')} ${t.ammo}/${def.skill.shots}</button>` : '',
@@ -248,7 +252,7 @@ function findHtml() {
   const first = Object.values(TOWERS).filter((t) => t.tier === 1 && /1$/.test(t.id) && !/^(arrow|cannon|periodic)/.test(t.id));
   const of = (n: number) => first.filter((t) => t.elements.length === n && (n < 3 && finding.length > n
     ? t.elements.every((e) => finding.includes(e)) : finding.every((e) => t.elements.includes(e))));
-  const row = (id: string) => `<div class="found">${badge(id)}<div><b>${TOWERS[id][lang]}</b> ${icons(id)}<small>${TOWERS[id].desc?.[lang] ?? ''}</small></div></div>`;
+  const row = (id: string) => `<div class="found">${badge(id)}<div><b>${TOWERS[id][lang]}</b> ${icons(id)}${game && E.banned(game, id) ? ` <em class="banned">${T('bị cấm', 'banned')}</em>` : ''}<small>${TOWERS[id].desc?.[lang] ?? ''}</small></div></div>`;
   const group = (title: string, list: { id: string }[]) => (list.length ? `<h4>${title}</h4>${list.map((t) => row(t.id)).join('')}` : '');
   const n = finding.length;
   const hint = [
@@ -323,6 +327,7 @@ function screenHtml() {
     if (lobbyHelp) return lobbyHelpHtml();
     return MP.lobbyHtml(T, btn, {
       lang,
+      art: badge,
       lengths: (Object.keys(LENGTHS) as Length[]).map((l) => [l, LENGTHS[l][lang]]),
       difficulties: (Object.keys(DIFFICULTY) as Difficulty[]).map((d) => [d, DIFFICULTY[d][lang]]),
     });
@@ -404,6 +409,7 @@ app.addEventListener('click', (ev) => {
     else if (arg === 'next') mp.page++;
   } else if (act === 'mphelp') lobbyHelp = !lobbyHelp;
   else if (act === 'mpkick') MP.kick(Number(arg));
+  else if (act === 'mpban') MP.setBan(arg as BanMode);
   else if (act === 'mpwatch') MP.watch(arg);
   else if (act === 'mpsee') { MP.look(Number(arg)); armed = null; drag = null; building = false; help = false; info = null; deselect(); }
   else if (act === 'mpgo') { MP.race.code = arg; MP.enter(); }
@@ -642,6 +648,68 @@ function drawArt(img: HTMLImageElement, x: number, y: number, cell: number) {
   const k = (cell * ART_CELLS) / 64, w = img.naturalWidth * k, h = img.naturalHeight * k;
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(img, (x + 0.5) * cell - w / 2, (y + 1) * cell - h, w, h);
+}
+
+// ---- A triple, a pure tower or the Periodic Tower arriving: a short show on the field itself ----
+const EVOLVE_MS = 1200;
+let seenBig: { game: E.Game; had: Set<string> } | null = null; // what this board already held
+let evolve: { uid: number; id: string; at: number } | null = null;
+function watchEvolve(g: E.Game, now: number) {
+  const first = seenBig?.game !== g; // a new or rebuilt board is taken as already seen
+  if (first) { seenBig = { game: g, had: new Set() }; evolve = null; }
+  for (const t of g.towers) {
+    const key = `${t.uid}:${familyOf(t.id)}`;
+    if (t.ghost || !isBig(t.id) || seenBig!.had.has(key)) continue;
+    seenBig!.had.add(key);
+    if (first) continue;
+    evolve = { uid: t.uid, id: t.id, at: now };
+    if (selected === t.uid) deselect(); // the sheet would hide the show
+  }
+}
+/** The field dims, light fans out behind the tower, and its name stands under it. Nothing is paused. */
+function drawEvolve(g: E.Game, cell: number, width: number, now: number) {
+  const t = evolve && g === seenBig?.game ? g.towers.find((x) => x.uid === evolve!.uid) : undefined;
+  const u = evolve ? (now - evolve.at) / EVOLVE_MS : 1;
+  if (!t || u >= 1) return;
+  const fade = Math.min(1, u * 6, (1 - u) * 4), grow = 1 + 2.4 * Math.min(1, u * 4);
+  ctx.save();
+  ctx.globalAlpha = 0.4 * fade;
+  ctx.fillStyle = '#0a0806';
+  ctx.fillRect(0, -SKY_CELLS * cell, width, (E.ROWS + SKY_CELLS + 8) * cell);
+  // kept whole at the edges of the board
+  const cx = Math.min(width - cell * 3, Math.max(cell * 3, (t.x + 0.5) * cell)), foot = Math.max(cell * 4, (t.y + 1) * cell);
+  ctx.translate(cx, foot - cell * 2);
+  ctx.globalAlpha = 0.45 * fade;
+  ctx.fillStyle = '#ffd35a';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + u * 0.8, r = cell * (3 + 2 * u);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, r, a, a + 0.14);
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.save();
+  ctx.globalAlpha = fade;
+  const img = sprite(evolve!.id);
+  if (img) {
+    const k = (cell * ART_CELLS * grow) / 64, w = img.naturalWidth * k, h = img.naturalHeight * k;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, cx - w / 2, foot - h + cell * 0.4, w, h);
+  }
+  const name = towerName(evolve!.id).replace(/ I$/, '');
+  ctx.font = `700 ${Math.max(14, cell * 0.8)}px system-ui`;
+  const wide = ctx.measureText(name).width + cell, high = Math.max(24, cell * 1.4), y = foot + cell * 0.6;
+  ctx.fillStyle = '#221b14';
+  ctx.fillRect(cx - wide / 2, y, wide, high);
+  ctx.strokeStyle = '#ffd35a';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(cx - wide / 2, y, wide, high);
+  ctx.fillStyle = '#f3e8d2';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(name, cx, y + high / 2);
+  ctx.restore();
 }
 
 /** The five-colour festival flag of level 4. */
@@ -902,6 +970,7 @@ function draw() {
       ctx.fillText(ok ? TOWERS[drag.id][lang][0] : '✕', (x + 0.5) * cell, (y + 0.5) * cell);
     }
   }
+  drawEvolve(game, cell, w, performance.now());
 }
 
 let last = performance.now();
@@ -939,6 +1008,7 @@ function frame(now: number) {
     bank -= RULES.tick;
   }
   MP.tick(game, now);
+  if (game) watchEvolve(game, performance.now());
   document.documentElement.lang = lang;
   if (game && game.phase !== 'prep' && game.phase !== 'wave') { drag = null; armed = null; help = false; info = null; deselect(); }
   if (game && (game.phase === 'prep' || game.phase === 'wave')) notices(game, now);

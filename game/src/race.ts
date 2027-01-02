@@ -2,6 +2,8 @@
 // The screens here are a working first pass; the design-system styling comes after.
 import * as E from './engine.ts';
 import { RULES } from './data.ts';
+import { banList, familyOf, isBig, type BanMode } from './bans.ts';
+import { TOWERS } from './towers.ts';
 import sceneUrl from './map/lobby.webp';
 import type { Listing, Settings, view } from '../server/room.ts';
 
@@ -43,6 +45,11 @@ let logSent = 0; // commands of our own board already sent
 const feeds = new Map<number, { log: E.Game['log']; ticks: number; next: number; bank: number; game: E.Game | null }>();
 let match: { seed: number; settings: Settings } | null = null;
 let audited = false; // the finished room's boards have been asked for
+/** Big towers of the others already told, and the ones waiting to be shown. */
+const told = new Set<string>();
+let primed = false; // the first look at a running race is taken as already known
+let news: { pid: number; name: string; id: string; got: number; shown?: number }[] = [];
+const NEWS_MS = 4000;
 let listedAt = 0; // when the lobby list was last asked for
 
 /** The room this tab is playing in, so that a reload goes back to it. */
@@ -64,6 +71,7 @@ export function quit() {
   feeds.clear();
   match = null;
   audited = false;
+  forget();
   Object.assign(race, { doubt: [], watcher: false, watching: 0, room: null, you: 0, error: '', busy: false, asked: 0, copied: false });
   listedAt = 0;
 }
@@ -87,7 +95,7 @@ function connect(code: string) {
   };
 }
 
-const config = (s: Settings, seed: number, player: number) => ({ difficulty: s.difficulty, leak: s.leak, length: s.length, seed, randomElements: true, randomWaves: s.order !== 'fixed', race: true, player: s.elements === 'same' ? undefined : player });
+const config = (s: Settings, seed: number, player: number) => ({ difficulty: s.difficulty, leak: s.leak, length: s.length, seed, randomElements: true, randomWaves: s.order !== 'fixed', race: true, player: s.elements === 'same' ? undefined : player, banned: banList(s.ban, s.banSeed ?? 0) });
 const newBoard = (s: Settings, seed: number) => E.createGame(config(s, seed, race.you));
 
 /** After a reload, go straight back to the room this tab was in. */
@@ -115,6 +123,7 @@ function receive(code: string, m: any) {
     logSent = 0;
     feeds.clear();
     audited = false;
+    forget();
     race.doubt = [];
     match = { seed: m.seed, settings: s };
     onBegin(game);
@@ -140,9 +149,45 @@ function receive(code: string, m: any) {
       if (!race.watching) race.watching = race.room.players.find((p) => !p.out)?.id ?? race.room.players[0]?.id ?? 0;
     }
     deadline = performance.now() + m.waveIn;
+    if (race.room.phase === 'race') spread(race.room);
   }
 }
 
+function forget() { told.clear(); news = []; primed = false; }
+/** Picks out of the others' boards what is new and worth telling: once per player and tower. */
+function spread(room: View) {
+  for (const p of room.players) {
+    if (p.id === race.you) continue;
+    for (const [id] of p.towers) {
+      const key = `${p.id}:${familyOf(id)}`;
+      if (!isBig(id) || told.has(key)) continue;
+      told.add(key);
+      if (primed) news.push({ pid: p.id, name: p.name, id, got: performance.now() });
+    }
+  }
+  primed = true;
+}
+/** The one notice on screen now, if any. */
+export function notice(now: number) {
+  news = news.filter((n) => (n.shown ? now - n.shown < NEWS_MS : now - n.got < 20_000));
+  const n = news[0];
+  if (n) n.shown ??= now;
+  return n;
+}
+export const newsHtml = (t: T, art: string, tower: string) => {
+  const n = news[0];
+  return n ? `<button data-act="mpsee:${n.pid}" class="sx-news">${art}<span><span><b>${esc(n.name)}</b> ${t('vừa có', 'just got')} <b>${tower}</b></span><small>${t('Chạm để xem sân', 'Tap to see the board of')} ${esc(n.name)}</small></span></button>` : '';
+};
+
+export const setBan = (mode: BanMode) => send({ t: 'ban', mode });
+/** The towers this room has taken out, for the waiting room. */
+function banHtml(t: T, btn: Btn, bits: Bits, s: Settings, host: boolean) {
+  const mode = s.ban ?? 'off';
+  const pick = host ? `<div class="sx-seg">${([['off', t('Tắt', 'Off')], ['double', t('5 trụ đôi', '5 duals')], ['all', t('Đôi + 7 trụ ba', 'Duals + 7 triples')]] as const).map(([k, label]) => btn(`mpban:${k}`, label, { on: mode === k })).join('')}</div>` : '';
+  const out = banList(s.ban, s.banSeed ?? 0);
+  const list = out.length ? `<div class="sx-bans">${out.map((f) => { const d = TOWERS[`${f}1`]; return `<span>${bits.art(`${f}1`)}<b>${bits.lang === 'vi' ? d.vi : d.en}</b></span>`; }).join('')}</div><small class="dim">${t('Cả phòng giống nhau.', 'The same for everyone.')}</small>` : '';
+  return pick || list ? `<div class="sx-field"><span class="dim">${t('Cấm trụ', 'Banned towers')}</span>${pick}${list}</div>` : '';
+}
 export async function create() {
   if (!race.name.trim()) { race.error = 'name'; return; }
   race.busy = true;
@@ -307,7 +352,7 @@ const ERRORS: Record<Exclude<typeof race.error, ''>, [string, string]> = {
 };
 
 type Btn = (act: string, label: string, opt?: { on?: boolean; off?: boolean; cls?: string }) => string;
-export interface Bits { lang: string; lengths: [string, string][]; difficulties: [string, string][] }
+export interface Bits { art: (id: string) => string; lang: string; lengths: [string, string][]; difficulties: [string, string][] }
 
 const back = (t: T, btn: Btn, act: string) => btn(act, `<svg viewBox="0 0 24 24" width="20" height="20" role="img" aria-label="${t('Quay lại', 'Back')}" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>`, { cls: 'sx-icon' });
 const other = (btn: Btn, lang: string) => btn(`lang:${lang === 'vi' ? 'en' : 'vi'}`, lang === 'vi' ? 'EN' : 'VI', { cls: 'sx-icon' });
@@ -382,7 +427,7 @@ function roomHtml(t: T, btn: Btn, bits: Bits, room: View) {
   return `<div class="page col"><div class="sx-row">${back(t, btn, 'mp:leave')}<h1 class="sx-grow">${t('Phòng của', 'Room of')} ${esc(name)}</h1>${help(t, btn)}${other(btn, bits.lang)}</div>
     <div class="card sx-row"><div class="sx-grow"><span class="dim">${t('Mã phòng', 'Room code')}</span><b class="code">${room.code}</b></div>${btn('mp:copy', race.copied ? t('Đã chép', 'Copied') : t('Chép liên kết', 'Copy link'))}</div>
     <p class="dim">${[label(bits.difficulties, s.difficulty), label(bits.lengths, s.length), elementsName(t, s.elements), s.order === 'fixed' ? t('đợt cố định', 'fixed waves') : t('đợt ngẫu nhiên', 'random waves'), s.leak === 'loop' ? t('quái đi lại', 'leaks walk again') : t('quái lọt biến mất', 'leaks vanish'), s.public ? t('công khai', 'public') : t('có mã', 'code only')].join(' · ')}</p>
-    <ul class="sx-board">${rows}${empty}</ul>${errorLine(t)}<div class="sx-grow"></div>${go}</div>`;
+    ${banHtml(t, btn, bits, s, host)}<ul class="sx-board">${rows}${empty}</ul>${errorLine(t)}<div class="sx-grow"></div>${go}</div>`;
 }
 
 /** The screen for wherever the player is outside a match. */

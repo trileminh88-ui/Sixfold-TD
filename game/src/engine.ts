@@ -69,7 +69,7 @@ export type Zone =
   | { t: 'tornado'; by: number; x: number; y: number; radius: number; dps: number; slow: number; attack: Attack; share: number; until: number };
 export interface Fx { kind: 'shot' | 'line' | 'ring'; x1: number; y1: number; x2: number; y2: number; r: number; attack: Attack; until: number }
 
-export interface Config { difficulty: Difficulty; leak: LeakRule; length: Length; randomElements: boolean; randomWaves: boolean; seed: number; race?: boolean; player?: number }
+export interface Config { difficulty: Difficulty; leak: LeakRule; length: Length; randomElements: boolean; randomWaves: boolean; seed: number; race?: boolean; player?: number; banned?: string[] }
 export type Command =
   | { t: 'build'; x: number; y: number; id: string }
   | { t: 'upgrade'; uid: number; id: string }
@@ -163,9 +163,11 @@ const towerById = (g: Game, uid: number) => g.towers.find((t) => t.uid === uid &
 const canEdit = (g: Game) => g.phase === 'prep' || g.phase === 'wave';
 /** Element levels still missing for a tower. */
 export const missing = (g: Game, id: string) => TOWERS[id].elements.filter((e) => g.levels[e] < TOWERS[id].level).map((e) => ({ element: e, level: TOWERS[id].level }));
-export const unlocked = (g: Game, id: string) => missing(g, id).length === 0;
+/** Taken out of this match: no dual or triple of that name can be evolved into. */
+export const banned = (g: Game, id: string) => !!g.config.banned?.includes(id.replace(/\d+$/, ''));
+export const unlocked = (g: Game, id: string) => !banned(g, id) && missing(g, id).length === 0;
 /** What an empty cell ('') or a tower can become, with price and what is missing. */
-export const optionsFor = (g: Game, from: string) => (UPGRADES[from] ?? []).map((id) => ({ id, price: upgradePrice(from, id), missing: missing(g, id) }));
+export const optionsFor = (g: Game, from: string) => (UPGRADES[from] ?? []).map((id) => ({ id, price: upgradePrice(from, id), missing: missing(g, id), banned: banned(g, id) }));
 
 const newTower = (g: Game, x: number, y: number, id: string, spend: number): Tower => ({
   uid: g.nextId++, x, y, id, cooldown: 0, oldSpend: 0, newSpend: spend, target: 0, stacks: 0, count: 0, power: 0, ability: 0, ammo: 0, moveWait: 0,

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "playtest": "node --experimental-strip-types test/playtest.ts",
-    "test": "node --experimental-strip-types --test test/rules.test.ts test/room.test.ts test/race.test.ts test/zoom.test.ts",
+    "test": "node --experimental-strip-types --test test/rules.test.ts test/room.test.ts test/race.test.ts test/zoom.test.ts test/bans.test.ts",
     "measure": "node --experimental-strip-types test/measure.ts"
   },
   "devDependencies": {

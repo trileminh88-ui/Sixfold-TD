@@ -43,6 +43,15 @@ em { font-style: normal; color: var(--low); }
 .card p:last-child { margin: 0; }
 #top .sx-unzoom { display: block; margin: 4px 0 0 auto; background: var(--card); border: 2px solid var(--gold); font-weight: 700; }
 #app.wide #top > .sx-unzoom { left: calc(var(--map-x) + var(--map-w) - 106px); top: 56px; width: 100px; margin: 0; pointer-events: auto; }
+#top .sx-news { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 4px; padding: 6px 10px; text-align: left; background: var(--card); border: 2px solid var(--gold); font-size: 14px; line-height: 19px; }
+#top .sx-news img { width: 40px; height: 40px; object-fit: contain; image-rendering: pixelated; flex: none; }
+#top .sx-news small { display: block; color: var(--dim); font-size: 12px; }
+.sx-bans { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.sx-bans span { position: relative; display: flex; flex-direction: column; align-items: center; padding: 4px 2px; background: var(--control); border: 1px solid var(--line); border-radius: 4px; font-size: 11px; text-align: center; }
+.sx-bans span::after { content: "✕"; position: absolute; top: 4px; right: 5px; color: #ff8a70; font-weight: 700; font-size: 14px; }
+.sx-bans img { height: 34px; opacity: .5; image-rendering: pixelated; }
+.sx-bans b { font-weight: 400; }
+.banned { color: #ff8a70; font-style: normal; font-size: 12px; }
 #top .toast { border: 2px solid var(--gold); pointer-events: none; }
 
 #dock { position: absolute; right: 6px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }

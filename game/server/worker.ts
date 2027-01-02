@@ -78,6 +78,7 @@ export class RaceRoom {
     if (url.pathname === '/create') {
       if (await this.load()) return json({ error: 'taken' }, 409);
       const room = R.newRoom(url.searchParams.get('code')!);
+      room.settings.banSeed = random32() >>> 0;
       try { R.configure(room, room.host, await req.json() as Partial<R.Settings>); } catch { /* defaults */ }
       await this.ctx.storage.put('room', room);
       await this.ctx.storage.setAlarm(Date.now() + 10 * 60_000);
@@ -140,6 +141,7 @@ export class RaceRoom {
         s.close(1000);
       }
     }
+    else if (m.t === 'ban') { if (!R.configure(room, me, { ban: m.mode })) return; }
     else if (m.t === 'ready') R.ready(room, me, !!m.on);
     else if (m.t === 'start') {
       if (R.start(room, me, random32() | 0, now)) for (const s of this.ctx.getWebSockets()) if (s.deserializeAttachment()?.id !== undefined) s.send(JSON.stringify({ t: 'begin', seed: room.seed, settings: room.settings }));

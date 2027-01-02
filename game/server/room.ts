@@ -13,6 +13,9 @@ export interface Settings {
   /** Each player rolls their own elements, or everyone gets the same roll. */
   elements: 'own' | 'same';
   order: 'random' | 'fixed';
+  /** Towers taken out of the match, drawn from `banSeed`, which the server picks with the room. */
+  ban?: 'off' | 'double' | 'all';
+  banSeed?: number;
   /** Listed in the lobby; otherwise only the code gets you in. */
   public: boolean;
 }
@@ -40,7 +43,7 @@ export interface Room {
 }
 
 export const newRoom = (code: string): Room => ({
-  code, phase: 'lobby', settings: { difficulty: 'normal', leak: 'remove', length: 'quick', maxPlayers: 8, elements: 'own', order: 'random', public: false }, players: [], host: 0, nextId: 1, seed: 0, wave: 0, waveAt: 0,
+  code, phase: 'lobby', settings: { difficulty: 'normal', leak: 'remove', length: 'quick', maxPlayers: 8, elements: 'own', order: 'random', public: false, ban: 'off' }, players: [], host: 0, nextId: 1, seed: 0, wave: 0, waveAt: 0,
 });
 
 export const cleanName = (raw: unknown) => String(raw ?? '').replace(/[\u0000-\u001f<>&"']/g, '').trim().slice(0, 16);
@@ -93,6 +96,10 @@ export function configure(r: Room, id: number, s: Partial<Settings>): boolean {
   if (s.elements === 'own' || s.elements === 'same') r.settings.elements = s.elements;
   if (s.order === 'random' || s.order === 'fixed') r.settings.order = s.order;
   if (typeof s.public === 'boolean') r.settings.public = s.public;
+  if ((s.ban === 'off' || s.ban === 'double' || s.ban === 'all') && s.ban !== r.settings.ban) {
+    r.settings.ban = s.ban;
+    for (const p of r.players) p.ready = false; // the towers on offer changed: everyone agrees again
+  }
   return true;
 }
 
