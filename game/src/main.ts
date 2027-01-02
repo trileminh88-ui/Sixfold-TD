@@ -265,10 +265,20 @@ function sheetHtml(g: E.Game) {
   return help ? helpHtml(g) : tower ? towerHtml(g, tower) : building ? trayHtml(g) : '';
 }
 
+/** The strip over a watched board. */
+function watchTopHtml(g: E.Game) {
+  const w = E.waveOf(g);
+  return `<div class="strip watching"><div class="card"><b>${T('Đợt', 'Wave')} ${g.wave}/${E.totalWaves(g)}</b><small>${armorTag(w.armor)}</small></div><div class="card"><b>${T('Sân của', 'Board of')} ${MP.watchedName()}</b><small>♥ ${g.lives} · ${g.gold} ${T('vàng', 'gold')}</small></div></div>`;
+}
+
 /** Start, element pick and end screens. */
 function screenHtml() {
   const g = game;
   const group = (label: string, body: string) => `<p>${label}</p><div class="row">${body}</div>`;
+  if (MP.race.watcher && MP.race.room) {
+    return MP.race.room.phase === 'done' ? `<div class="page">${MP.resultHtml(T)}<div class="row">${btn('mp:leave', T('Về sảnh', 'Back to lobby'), { cls: 'go wide' })}</div></div>` : '';
+  }
+  if (MP.spectating()) return '';
   if (!MP.inRace() && (MP.race.room || (!g && MP.race.screen !== 'solo'))) {
     return MP.lobbyHtml(T, btn, {
       lang,
@@ -286,7 +296,9 @@ function screenHtml() {
       <div class="row">${btn('new', T('Chơi đơn', 'Play solo'), { cls: 'go wide' })}</div><div class="row">${btn('mp:home', T('Quay lại', 'Back'), { cls: 'wide' })}</div></div>`;
   }
   if (MP.inRace() && (g.phase === 'won' || g.phase === 'lost')) {
-    return `<div class="page">${MP.resultHtml(T)}<div class="row">${btn('menu', T('Rời phòng', 'Leave room'), { cls: 'go wide' })}</div></div>`;
+    const others = MP.race.room!.players.find((p) => p.id !== MP.race.you && !p.out);
+    const see = MP.race.room!.phase === 'race' && others ? btn(`mpsee:${others.id}`, T('Xem trận', 'Watch'), { cls: 'wide' }) : '';
+    return `<div class="page">${MP.resultHtml(T)}<div class="row">${see}</div><div class="row">${btn('menu', T('Rời phòng', 'Leave room'), { cls: 'go wide' })}</div></div>`;
   }
   if (g.phase === 'won' || g.phase === 'lost') {
     return `<div class="page"><h1>${g.phase === 'won' ? T('Thắng!', 'Victory!') : T('Thua', 'Defeat')}</h1><p>${T('Đợt', 'Wave')} ${g.wave}/${E.totalWaves(g)}, ${T('còn', 'with')} ${g.lives} ${T('mạng', 'lives')}.</p><div class="row">${btn('menu', T('Ván mới', 'New game'), { cls: 'go wide' })}</div></div>`;
@@ -349,6 +361,8 @@ app.addEventListener('click', (ev) => {
     else if (arg === 'prev') mp.page--;
     else if (arg === 'next') mp.page++;
   } else if (act === 'mpkick') MP.kick(Number(arg));
+  else if (act === 'mpwatch') MP.watch(arg);
+  else if (act === 'mpsee') { MP.look(Number(arg)); armed = null; drag = null; building = false; help = false; info = null; deselect(); }
   else if (act === 'mpgo') { MP.race.code = arg; MP.enter(); }
   else if (act === 'mptab') { MP.race.tab = arg as 'waiting' | 'live'; MP.race.page = 0; }
   else if (act === 'mplevel') { MP.race.level = arg as typeof MP.race.level; MP.race.page = 0; }
@@ -449,7 +463,7 @@ ui.sheet.addEventListener('pointerdown', (ev) => {
 });
 
 canvas.addEventListener('pointerdown', (ev) => {
-  if (!game || drag || (game.phase !== 'prep' && game.phase !== 'wave')) return;
+  if (MP.spectating() || !game || drag || (game.phase !== 'prep' && game.phase !== 'wave')) return;
   if (moving && selected !== null) {
     const to = cellAt(ev, false);
     if (to && E.apply(game, { t: 'move', uid: selected, ...to })) { moving = false; return; }
@@ -596,7 +610,7 @@ function draw() {
   // The board takes the whole screen below the chips; the controls float over its lower edge.
   const ratio = window.devicePixelRatio || 1;
   const top = game ? ui.top.querySelector('.strip')?.getBoundingClientRect().bottom ?? 0 : 0;
-  const room = app.clientHeight - top - 4;
+  const room = app.clientHeight - top - 4 - (MP.spectating() ? ui.sheet.offsetHeight : 0);
   const w = Math.floor(Math.min(app.clientWidth, (room * E.COLS) / (E.ROWS + SKY_CELLS)));
   const cell = w / E.COLS;
   // on a tall phone the scenery carries on below the map, down to the bottom of the screen
@@ -769,8 +783,10 @@ addEventListener('pointerdown', unlock);
 addEventListener('keydown', unlock);
 addEventListener('click', unlock);
 
+let onScreen: E.Game | null = null;
 function frame(now: number) {
   // a hidden tab does not fast-forward a solo game, but a race goes on without its player
+  const seconds = Math.min((now - last) / 1000, 0.25);
   bank += Math.min((now - last) / 1000, game?.config.race ? 120 : 0.25);
   last = now;
   while (bank >= RULES.tick) {
@@ -783,6 +799,22 @@ function frame(now: number) {
   if (game && (game.phase === 'prep' || game.phase === 'wave')) notices(game, now);
   canvas.style.touchAction = armed || moving ? 'none' : 'manipulation';
   const screen = screenHtml();
+  const watched = MP.board(seconds);
+  if (watched !== onScreen) { resetAnim(); onScreen = watched; }
+  if (watched) {
+    // one's own board keeps running underneath; only the picture changes
+    const own = game;
+    game = watched;
+    show(ui.top, watchTopHtml(watched));
+    show(ui.sheet, MP.watchHtml(T));
+    show(ui.dock, '');
+    show(ui.screen, screen);
+    listen(null);
+    draw();
+    game = own;
+    requestAnimationFrame(frame);
+    return;
+  }
   const inMatch = game && game.phase !== 'won' && game.phase !== 'lost';
   show(ui.top, inMatch ? topHtml(game!) + noteHtml() : '');
   // The list is not rebuilt under a finger that is dragging from it.

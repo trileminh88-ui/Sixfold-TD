@@ -203,3 +203,14 @@ button.wide { min-height: 52px; }
   .sheet, .sheet.lookup { height: 100%; max-height: 100%; border: 1px solid var(--gold); }
   .sheet .body { flex: 1; min-height: 0; }
 }
+
+/* Watching another board. */
+.rivals > button.rival { flex: none; min-height: 44px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; background: var(--card); padding: 2px 7px; font-size: 12px; line-height: 15px; white-space: nowrap; }
+.strip.watching > .card { flex: 1; min-width: 0; padding: 3px 8px; white-space: nowrap; overflow: hidden; }
+.watch { background: var(--card); border-top: 2px solid var(--gold); padding: 6px; display: flex; flex-direction: column; gap: 6px; }
+.watch nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.watch nav button { min-width: 0; min-height: 52px; padding: 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; line-height: 14px; }
+.watch nav i { width: 10px; height: 10px; border-radius: 50%; }
+.watch nav span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.watch nav button.out { opacity: .5; }
+.watch button.wide { min-height: 48px; font-weight: 700; }

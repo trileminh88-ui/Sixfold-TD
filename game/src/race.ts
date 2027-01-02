@@ -1,6 +1,7 @@
 // Multiplayer client: talks to the room server, draws the lobby, and keeps this player's board on the room's clock.
 // The screens here are a working first pass; the design-system styling comes after.
 import * as E from './engine.ts';
+import { RULES } from './data.ts';
 import type { Listing, Settings, view } from '../server/room.ts';
 
 type View = ReturnType<typeof view>;
@@ -19,6 +20,8 @@ export const race = {
   list: [] as Listing[],
   draft: { maxPlayers: 8, difficulty: 'normal', length: 'quick', elements: 'own', order: 'random', leak: 'remove', public: false } as Settings,
   copied: false,
+  watcher: false, // in a room only to watch it
+  watching: 0, // the seat whose board is on screen
   room: null as View | null,
   you: 0,
   name: store('sixfold-name'),
@@ -33,6 +36,10 @@ let onBegin: (g: E.Game) => void = () => {};
 let deadline = 0; // when the scheduled wave is due, on this device's clock
 let sent = 0; // waves already reported as cleared
 let reportedAt = 0;
+let logSent = 0; // commands of our own board already sent
+/** What is known of the other boards, and the copy being played back. */
+const feeds = new Map<number, { log: E.Game['log']; ticks: number; next: number; bank: number; game: E.Game | null }>();
+let match: { seed: number; settings: Settings } | null = null;
 let listedAt = 0; // when the lobby list was last asked for
 
 const send = (m: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
@@ -47,7 +54,9 @@ export function quit() {
   ws = null;
   old?.close();
   game = null;
-  Object.assign(race, { room: null, you: 0, error: '', busy: false, asked: 0, copied: false });
+  feeds.clear();
+  match = null;
+  Object.assign(race, { watcher: false, watching: 0, room: null, you: 0, error: '', busy: false, asked: 0, copied: false });
   listedAt = 0;
 }
 
@@ -56,7 +65,11 @@ function connect(code: string) {
   let sock: WebSocket;
   try { sock = new WebSocket(url); } catch { race.error = 'net'; race.busy = false; return; }
   ws = sock;
-  sock.onopen = () => send({ t: 'join', name: race.name, token: seat(code) });
+  sock.onopen = () => {
+    if (race.watcher) return send({ t: 'watch' });
+    send({ t: 'join', name: race.name, token: seat(code) });
+    if (race.watching) send({ t: 'look', on: true });
+  };
   sock.onmessage = (e) => { if (ws === sock) receive(code, JSON.parse(String(e.data))); };
   sock.onclose = () => {
     if (ws !== sock) return;
@@ -70,13 +83,27 @@ function connect(code: string) {
 function receive(code: string, m: any) {
   if (m.t === 'welcome') { race.you = m.you; race.busy = false; race.error = ''; seat(code, m.token); }
   else if (m.t === 'refused') { race.error = m.why; race.busy = false; race.room = null; const old = ws; ws = null; old?.close(); }
-  else if (m.t === 'begin') {
+  else if (m.t === 'seed') match = { seed: m.seed, settings: m.settings };
+  else if (m.t === 'logfrom') logSent = m.n;
+  else if (m.t === 'log') {
+    const f = feed(m.id);
+    if (m.from <= f.log.length) f.log.push(...(m.entries as E.Game['log']).slice(f.log.length - m.from));
+    f.ticks = m.ticks;
+  } else if (m.t === 'begin') {
     const s = m.settings as Settings;
     game = E.createGame({ difficulty: s.difficulty, leak: s.leak, length: s.length, seed: m.seed, randomElements: true, randomWaves: s.order !== 'fixed', race: true, player: s.elements === 'same' ? undefined : race.you });
     sent = 0;
+    logSent = 0;
+    feeds.clear();
+    match = { seed: m.seed, settings: s };
     onBegin(game);
   } else if (m.t === 'room') {
     race.room = m as View;
+    if (race.watcher) {
+      race.busy = false;
+      race.error = '';
+      if (!race.watching) race.watching = race.room.players.find((p) => !p.out)?.id ?? race.room.players[0]?.id ?? 0;
+    }
     deadline = performance.now() + m.waveIn;
   }
 }
@@ -105,6 +132,38 @@ export function enter() {
 
 export function setName(v: string) { race.name = v.slice(0, 16); store('sixfold-name', race.name); }
 export const ready = (on: boolean) => send({ t: 'ready', on });
+
+/** Watch a listed match from the lobby. */
+export function watch(code: string) {
+  race.watcher = true;
+  race.error = '';
+  connect(code);
+}
+/** Put another player's board on screen; 0 goes back to one's own. */
+export function look(id: number) {
+  if (!race.watcher && !!id !== !!race.watching) send({ t: 'look', on: !!id });
+  race.watching = id;
+}
+export const spectating = () => race.watching !== 0 && race.room?.phase === 'race';
+
+function feed(id: number) {
+  let f = feeds.get(id);
+  if (!f) feeds.set(id, (f = { log: [], ticks: 0, next: 0, bank: 0, game: null }));
+  return f;
+}
+/** The watched board, played up to what its owner last reported. */
+export function board(seconds: number): E.Game | null {
+  if (!spectating() || !match) return null;
+  const f = feed(race.watching), s = match.settings;
+  f.game ??= E.createGame({ difficulty: s.difficulty, leak: s.leak, length: s.length, seed: match.seed, randomElements: true, randomWaves: s.order !== 'fixed', race: true, player: s.elements === 'same' ? undefined : race.watching });
+  const lag = f.ticks - f.game.ticks;
+  f.bank = Math.min(f.bank + seconds / RULES.tick, 30);
+  // in step with the owner; further behind than three seconds, hurry
+  const run = lag > 90 ? Math.min(lag - 30, 3000) : Math.max(0, Math.min(lag, Math.floor(f.bank)));
+  f.bank -= Math.floor(f.bank);
+  f.next = E.follow(f.game, f.log, f.next, f.game.ticks + run);
+  return f.game;
+}
 
 /** Past the name screen: into the lobby, or straight into the room an invite link named. */
 export function sign() {
@@ -135,18 +194,27 @@ const called = (g: E.Game) => (g.phase === 'wave' ? g.wave : g.wave - 1);
 export function tick(g: E.Game | null, now: number) {
   if (!g && !race.room && race.screen === 'lobby' && (!listedAt || now - listedAt > 5000)) { listedAt = now; void refresh(); }
   const room = race.room;
+  if (room?.phase === 'done' && !race.watcher) race.watching = 0;
   if (!g || g !== game || !room || room.phase !== 'race' || g.phase === 'lost') {
-    if (g && g === game && g.phase === 'lost' && reportedAt) { report(g); reportedAt = 0; }
+    if (g && g === game && g.phase === 'lost' && reportedAt) { report(g); sendLog(g); reportedAt = 0; }
     return;
   }
   const due = now >= deadline ? room.wave : room.wave - 1;
   while (called(g) < due && g.phase !== 'won' && E.apply(g, { t: 'start' })) { /* catch up */ }
   const cleared = E.clearedWaves(g);
   while (sent < cleared) send({ t: 'cleared', wave: ++sent });
-  if (now - reportedAt > 1000) { report(g); reportedAt = now; }
+  if (now - reportedAt > 1000) { report(g); sendLog(g); reportedAt = now; }
 }
 
 const report = (g: E.Game) => send({ t: 'report', wave: g.wave, lives: g.lives, gold: g.gold, towers: g.towers.filter((t) => !t.ghost).map((t) => [t.id, t.x, t.y]) });
+
+function sendLog(g: E.Game) {
+  do {
+    const part = g.log.slice(logSent, logSent + 100), more = logSent + part.length < g.log.length;
+    send({ t: 'log', from: logSent, entries: part, ticks: more ? part[part.length - 1].tick : g.ticks });
+    logSent += part.length;
+  } while (logSent < g.log.length);
+}
 
 /** Seconds until the next wave, or 0 when none is counting down. */
 export const countdown = (g: E.Game) => (race.room && called(g) < race.room.wave ? Math.max(0, Math.ceil((deadline - performance.now()) / 1000)) : 0);
@@ -163,8 +231,19 @@ export function rivalsHtml(t: T) {
   const order = standing(room);
   const mine = order.findIndex((p) => p.id === race.you) + 1;
   return `<div class="rivals"><span class="place">${t('Hạng', 'Rank')} <b>${mine}/${order.length}</b></span>${order.filter((p) => p.id !== race.you).map((p) =>
-    `<span class="rival${p.out ? ' out' : ''}"><b>${esc(p.name)}</b><small>${p.out ? t('thua', 'out') : `♥ ${p.lives} · ${t('đợt', 'w')} ${p.wave}`}${p.online ? '' : ` · ${t('mất mạng', 'offline')}`}</small></span>`).join('')}</div>`;
+    `<button data-act="mpsee:${p.id}" class="rival${p.out ? ' out' : ''}"><b>${esc(p.name)}</b><small>${p.out ? t('thua', 'out') : `♥ ${p.lives} · ${t('đợt', 'w')} ${p.wave}`}${p.online ? '' : ` · ${t('mất mạng', 'offline')}`}</small></button>`).join('')}</div>`;
 }
+
+const COLORS = ['water', 'fire', 'nature', 'light', 'dark', 'earth', 'water', 'fire'];
+/** Under a watched board: whose it is to see next, and the way out. */
+export function watchHtml(t: T) {
+  const room = race.room!;
+  return `<div class="watch"><nav>${room.players.filter((p) => p.id !== race.you).map((p) => {
+    const i = room.players.indexOf(p);
+    return `<button data-act="mpsee:${p.id}" aria-pressed="${p.id === race.watching}" class="${p.out ? 'out' : ''}"><i style="background:var(--el-${COLORS[i]})"></i><span>${esc(p.name)}</span><small>${p.out ? t('thua', 'out') : `♥ ${p.lives}`}</small></button>`;
+  }).join('')}</nav><button data-act="${race.watcher ? 'mp:leave' : 'mpsee:0'}" class="wide">${race.watcher ? t('Rời trận', 'Stop watching') : t('Về sân của tôi', 'Back to my board')}</button></div>`;
+}
+export const watchedName = () => esc(race.room?.players.find((p) => p.id === race.watching)?.name ?? '');
 
 export function resultHtml(t: T) {
   const room = race.room!;
@@ -215,8 +294,7 @@ function lobbyListHtml(t: T, btn: Btn, bits: Bits) {
   const level = (d: string) => bits.difficulties.find(([k]) => k === d)?.[1] ?? d;
   const row = (r: Listing) => {
     const words = `<span class="grow"><b>${t('Phòng của', 'Room of')} ${esc(r.host)}</b><small>${level(r.difficulty)} · ${r.live ? `${t('đợt', 'wave')} ${r.wave}` : elementsName(t, r.elements)}</small></span>`;
-    // watching a running race comes next; until then the row only shows it
-    return r.live ? `<div class="room">${words}<small>${t('còn', 'left')} ${r.alive}/${r.count}</small></div>`
+    return r.live ? btn(`mpwatch:${r.code}`, `${words}<small>${t('còn', 'left')} ${r.alive}/${r.count}</small><span class="enter">${t('Xem', 'Watch')}</span>`, { cls: 'room' })
       : btn(`mpgo:${r.code}`, `${words}<b>${r.count}/${r.max}</b><span class="enter">${t('Vào', 'Join')}</span>`, { cls: 'room', off: race.busy || r.count >= r.max });
   };
   const empty = race.tab === 'live' ? t('Chưa có trận nào đang đấu.', 'No race is running.') : t('Chưa có phòng công khai. Tạo một phòng đi.', 'No public rooms yet. Create one.');

@@ -58,6 +58,7 @@ export class RaceRoom {
   env: any;
   listed = ''; // what the lobby was last told, and when
   listedAt = 0;
+  ticks = new Map<number, number>();
   constructor(ctx: any, env: any) { this.ctx = ctx; this.env = env; }
 
   async publish(room: R.Room, now: number) {
@@ -104,12 +105,24 @@ export class RaceRoom {
     const room = await this.load(), now = Date.now();
     if (!room) { ws.send(JSON.stringify({ t: 'refused', why: 'missing' })); return ws.close(1000); }
     const me: number | undefined = ws.deserializeAttachment()?.id;
+    if (m.t === 'watch') {
+      // only a listed room with a match running can be watched
+      if (!room.settings.public || room.phase === 'lobby') return ws.send(JSON.stringify({ t: 'refused', why: 'missing' }));
+      ws.serializeAttachment({ watch: true });
+      await this.sendBoards(ws, room);
+      return ws.send(JSON.stringify(R.view(room, now)));
+    }
     if (m.t === 'join') {
       const p = R.join(room, m.name, m.token, crypto.randomUUID(), now);
       if (typeof p === 'string') return ws.send(JSON.stringify({ t: 'refused', why: p }));
       ws.serializeAttachment({ id: p.id });
       ws.send(JSON.stringify({ t: 'welcome', you: p.id, token: p.token, seed: room.phase === 'lobby' ? undefined : room.seed }));
     } else if (me === undefined) return;
+    else if (m.t === 'look') {
+      ws.serializeAttachment({ id: me, watch: !!m.on });
+      if (m.on && room.phase !== 'lobby') await this.sendBoards(ws, room);
+      return;
+    } else if (m.t === 'log') return this.log(ws, room, me, m);
     else if (m.t === 'kick') {
       if (!R.kick(room, me, Number(m.id))) return;
       for (const s of this.ctx.getWebSockets()) if (s.deserializeAttachment()?.id === Number(m.id)) {
@@ -120,11 +133,33 @@ export class RaceRoom {
     }
     else if (m.t === 'ready') R.ready(room, me, !!m.on);
     else if (m.t === 'start') {
-      if (R.start(room, me, random32() | 0, now)) for (const s of this.ctx.getWebSockets()) s.send(JSON.stringify({ t: 'begin', seed: room.seed, settings: room.settings }));
+      if (R.start(room, me, random32() | 0, now)) for (const s of this.ctx.getWebSockets()) if (s.deserializeAttachment()?.id !== undefined) s.send(JSON.stringify({ t: 'begin', seed: room.seed, settings: room.settings }));
     } else if (m.t === 'report') R.report(room, me, m, now);
     else if (m.t === 'cleared') R.cleared(room, me, Number(m.wave), now);
     else return;
     await this.save(room);
+  }
+
+  /** Each player's command log, from which a watcher's device rebuilds the board. */
+  async log(ws: any, room: R.Room, id: number, m: any) {
+    if (room.phase !== 'race') return;
+    const key = `log:${id}`, log: R.Entry[] = (await this.ctx.storage.get(key)) ?? [];
+    const from = log.length, added = R.appendLog(log, m.from, m.entries);
+    if (!added) return ws.send(JSON.stringify({ t: 'logfrom', n: from }));
+    if (added.length) await this.ctx.storage.put(key, log);
+    // the clock is only kept in memory: the next message renews it after a sleep
+    const ticks = Math.max(0, Math.floor(Number(m.ticks) || 0));
+    this.ticks.set(id, ticks);
+    const text = JSON.stringify({ t: 'log', id, from, entries: added, ticks });
+    for (const s of this.ctx.getWebSockets()) if (s.deserializeAttachment()?.watch) s.send(text);
+  }
+
+  async sendBoards(ws: any, room: R.Room) {
+    ws.send(JSON.stringify({ t: 'seed', seed: room.seed, settings: room.settings }));
+    for (const p of room.players) {
+      const log: R.Entry[] = (await this.ctx.storage.get(`log:${p.id}`)) ?? [];
+      ws.send(JSON.stringify({ t: 'log', id: p.id, from: 0, entries: log, ticks: this.ticks.get(p.id) ?? log.at(-1)?.tick ?? 0 }));
+    }
   }
 
   async webSocketClose(ws: any) { await this.drop(ws); }

@@ -172,3 +172,23 @@ export function listing(r: Room) {
   };
 }
 export type Listing = NonNullable<ReturnType<typeof listing>>;
+
+export interface Entry { tick: number; cmd: Record<string, string | number> }
+export const LOG_LIMIT = 6000;
+
+/** Adds the new part of a player's command log. `from` past the end means something was missed. */
+export function appendLog(log: Entry[], from: unknown, entries: unknown): Entry[] | null {
+  const at = int(from, 0, LOG_LIMIT);
+  if (at > log.length || !Array.isArray(entries)) return null;
+  const added: Entry[] = [];
+  for (const e of entries.slice(log.length - at, log.length - at + LOG_LIMIT - log.length)) {
+    const cmd: Entry['cmd'] = {};
+    for (const k of ['t', 'x', 'y', 'id', 'uid', 'choice', 'element']) {
+      const v = e?.cmd?.[k];
+      if (typeof v === 'number' || typeof v === 'string') cmd[k] = typeof v === 'string' ? v.slice(0, 12) : v;
+    }
+    added.push({ tick: int(e?.tick, 0, 10_000_000), cmd });
+  }
+  log.push(...added);
+  return added;
+}

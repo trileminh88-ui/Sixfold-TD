@@ -74,3 +74,13 @@ test('settings chosen at creation: seat limit and the lobby line', () => {
   R.configure(r, a.id, { public: false });
   assert.equal(R.listing(r), null);
 });
+
+test('command log: appended once, gaps reported, junk stripped', () => {
+  const log: R.Entry[] = [];
+  const e = (tick: number) => ({ tick, cmd: { t: 'start', evil: 'x' } });
+  assert.equal(R.appendLog(log, 0, [e(1), e(2)])!.length, 2);
+  assert.equal(R.appendLog(log, 1, [e(2), e(3)])!.length, 1, 'only the new part');
+  assert.equal(R.appendLog(log, 9, [e(9)]), null);
+  assert.deepEqual(log.map((x) => x.tick), [1, 2, 3]);
+  assert.deepEqual(log[0].cmd, { t: 'start' });
+});
