@@ -126,6 +126,8 @@ const report = (g: E.Game) => send({ t: 'report', wave: g.wave, lives: g.lives, 
 /** Seconds until the next wave, or 0 when none is counting down. */
 export const countdown = (g: E.Game) => (race.room && called(g) < race.room.wave ? Math.max(0, Math.ceil((deadline - performance.now()) / 1000)) : 0);
 
+const trash = (label: string) => `<svg viewBox="0 0 24 24" width="18" height="18" role="img" aria-label="${label}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>`;
+
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const standing = (room: View) => [...room.players].sort((a, b) => Number(a.out) - Number(b.out) || b.lives - a.lives || b.gold - a.gold);
 
@@ -155,7 +157,7 @@ const ERRORS: Record<Exclude<typeof race.error, ''>, [string, string]> = {
   started: ['Phòng này đã bắt đầu.', 'This race has already started.'],
   name: ['Nhập tên, và không trùng người trong phòng.', 'Enter a name nobody in the room is using.'],
   missing: ['Không có phòng với mã này.', 'There is no room with this code.'],
-  kicked: ['Chủ phòng đã mời bạn ra khỏi phòng.', 'The host removed you from this room.'],
+  kicked: ['Bạn đã bị xóa khỏi phòng.', 'You were removed from this room.'],
 };
 
 type Btn = (act: string, label: string, opt?: { on?: boolean; off?: boolean; cls?: string }) => string;
@@ -179,7 +181,7 @@ export function lobbyHtml(t: T, btn: Btn, levels: { lengths: [string, string][];
   const s = room.settings;
   const pick = (act: string, list: [string, string][], cur: string) => `<div class="row">${list.map(([k, label]) => btn(`${act}:${k}`, label, { on: k === cur, off: !host })).join('')}</div>`;
   return `<div class="page"><h2>${t('Mã phòng', 'Room code')}</h2><p class="code">${room.code}</p><p>${t('Gửi mã này cho bạn bè.', 'Share this code with your friends.')}</p>
-    <ul class="board">${room.players.map((p) => `<li class="${p.id === race.you ? 'me-row' : ''}"><span>${esc(p.name)}</span><span>${p.id === room.host ? t('chủ phòng', 'host') : p.ready ? t('sẵn sàng', 'ready') : t('chờ', 'waiting')}${host && p.id !== race.you ? ' ' + btn(`mpkick:${p.id}`, race.asked === p.id ? t('Chạm lần nữa', 'Tap again') : t('Mời ra', 'Remove'), { cls: race.asked === p.id ? 'kick danger' : 'kick' }) : ''}</span></li>`).join('')}</ul>
+    <ul class="board">${room.players.map((p) => `<li class="${p.id === race.you ? 'me-row' : ''}"><span>${esc(p.name)}</span><span>${p.id === room.host ? t('chủ phòng', 'host') : p.ready ? t('sẵn sàng', 'ready') : t('chờ', 'waiting')}${host && p.id !== race.you ? ' ' + btn(`mpkick:${p.id}`, trash(t('Xóa khỏi phòng', 'Remove from room')) + (race.asked === p.id ? ' ?' : ''), { cls: race.asked === p.id ? 'kick danger' : 'kick' }) : ''}</span></li>`).join('')}</ul>
     ${pick('mplen', levels.lengths, s.length)}${pick('mpdiff', levels.difficulties, s.difficulty)}
     ${pick('mpleak', [['remove', t('Quái lọt: biến mất', 'Leaks vanish')], ['loop', t('Đi lại từ đầu', 'Walk again')]], s.leak)}
     <div class="row">${host ? btn('mp:start', canStart ? t('Bắt đầu', 'Start') : room.players.length < 2 ? t('Cần ít nhất 2 người', 'Needs 2 players') : t('Chờ mọi người sẵn sàng', 'Waiting for ready'), { cls: 'go wide', off: !canStart }) : btn('mp:ready', me?.ready ? t('Bỏ sẵn sàng', 'Not ready') : t('Sẵn sàng', 'Ready'), { cls: 'go wide' })}</div>
