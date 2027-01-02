@@ -49,6 +49,7 @@ export interface Tower {
 }
 export interface Creep {
   uid: number; hp: number; maxHp: number; dist: number;
+  wave: number; // the wave it came with: armour, health and bounty follow it
   boss?: Element;
   trait?: Trait;
   timer: number; // trait timer, seconds
@@ -68,7 +69,7 @@ export type Zone =
   | { t: 'tornado'; by: number; x: number; y: number; radius: number; dps: number; slow: number; attack: Attack; share: number; until: number };
 export interface Fx { kind: 'shot' | 'line' | 'ring'; x1: number; y1: number; x2: number; y2: number; r: number; attack: Attack; until: number }
 
-export interface Config { difficulty: Difficulty; leak: LeakRule; length: Length; randomElements: boolean; randomWaves: boolean; seed: number }
+export interface Config { difficulty: Difficulty; leak: LeakRule; length: Length; randomElements: boolean; randomWaves: boolean; seed: number; race?: boolean }
 export type Command =
   | { t: 'build'; x: number; y: number; id: string }
   | { t: 'upgrade'; uid: number; id: string }
@@ -94,8 +95,11 @@ export interface Game {
   creeps: Creep[];
   zones: Zone[];
   fx: Fx[]; // for drawing only
-  toSpawn: number;
+  toSpawn: number; // left to come out of the wave now spawning
   spawnTimer: number;
+  spawning: number;
+  queued: number[]; // races only: waves called before the last one finished coming out
+  open: number[]; // waves started and not yet cleared
   lastInterest: number;
   waves: Wave[];
   rng: number;
@@ -119,7 +123,7 @@ export function createGame(config: Partial<Config> & { seed: number }): Game {
   const g: Game = {
     config: c, phase: 'prep', ticks: 0, log: [], wave: 1, gold: RULES.startGold, goldPart: 0, lives: RULES.lives,
     levels: Object.fromEntries(ELEMENTS.map((e) => [e, 0])) as Record<Element, number>,
-    invest: 0, towers: [], creeps: [], zones: [], fx: [], toSpawn: 0, spawnTimer: 0, lastInterest: 0,
+    invest: 0, towers: [], creeps: [], zones: [], fx: [], toSpawn: 0, spawnTimer: 0, spawning: 0, queued: [], open: [], lastInterest: 0,
     waves: LENGTHS[c.length].waves.map((w) => ({ ...w })), rng: c.seed | 0, nextId: 1, lastSummon: null, randomInterest: false, waiting: [], dealt: {},
   };
   if (c.randomWaves) {
@@ -246,7 +250,7 @@ function take(g: Game, choice: Element | 'interest'): boolean {
   return true;
 }
 
-const newCreep = (g: Game, hp: number, dist = 0): Creep => ({ uid: g.nextId++, hp, maxHp: hp, dist, timer: 0, immune: 0, fast: 0, dots: [], napalm: [], loans: [], lastBy: 0 });
+const newCreep = (g: Game, hp: number, dist = 0, wave = g.wave): Creep => ({ uid: g.nextId++, hp, maxHp: hp, dist, wave, timer: 0, immune: 0, fast: 0, dots: [], napalm: [], loans: [], lastBy: 0 });
 
 function call(g: Game, x: Element): boolean {
   const i = g.waiting.indexOf(x);
@@ -259,36 +263,63 @@ function call(g: Game, x: Element): boolean {
   return true;
 }
 
+/** In a race the roll depends only on the room's seed and the wave, so everyone gets the same one. */
+const raceRoll = (g: Game) => random({ rng: (g.config.seed ^ Math.imul(g.wave, 0x9e3779b1)) | 0 } as Game);
+
 /** Random mode: the pick is rolled for the player. */
-function summon(g: Game) {
+function summon(g: Game, roll?: number) {
   const choices: (Element | 'interest')[] = ELEMENTS.filter((x) => pledged(g, x) < RULES.maxElementLevel && g.wave >= RULES.randomLevelWave[pledged(g, x)]);
   if (!g.randomInterest) choices.push('interest');
   if (!choices.length) { g.phase = 'prep'; return; }
-  const choice = choices[Math.floor(random(g) * choices.length)];
+  const choice = choices[Math.floor((roll ?? random(g)) * choices.length)];
   if (choice === 'interest') g.randomInterest = true;
   take(g, choice);
   g.lastSummon = choice;
   if (choice !== 'interest') call(g, choice); // random elementals come at once, as in the original
 }
 
+/** In a race the next wave can be called while earlier ones are still on the board. */
 function start(g: Game): boolean {
-  if (g.phase !== 'prep') return false;
+  const early = !!g.config.race && g.phase === 'wave';
+  if (g.phase !== 'prep' && !early) return false;
+  if (early) {
+    if (g.wave >= totalWaves(g)) return false;
+    g.wave++;
+  }
   g.phase = 'wave';
-  g.toSpawn = RULES.creepsPerWave;
-  g.spawnTimer = 0;
+  if (g.toSpawn > 0) g.queued.push(g.wave);
+  else spawn(g, g.wave);
+  g.open.push(g.wave);
   for (const t of g.towers) { t.oldSpend += t.newSpend; t.newSpend = 0; }
+  // races have no pause to pick in: the roll comes with the wave after every fifth one
+  if (g.config.race && g.wave > 1 && (g.wave - 1) % RULES.pickEvery === 0) {
+    g.phase = 'pick';
+    summon(g, raceRoll(g));
+    g.phase = 'wave';
+  }
   return true;
 }
 
-function endWave(g: Game) {
-  const cap = Math.floor(bounty(g) * RULES.creepsPerWave * RULES.interestCapOfBounty);
+function spawn(g: Game, wave: number) {
+  g.spawning = wave;
+  g.toSpawn = RULES.creepsPerWave;
+  g.spawnTimer = 0;
+}
+
+/** Waves cleared in order; a later wave finished first waits for the earlier ones. */
+export const clearedWaves = (g: Game) => (g.open.length ? g.open[0] - 1 : g.phase === 'prep' || g.phase === 'pick' ? g.wave - 1 : g.wave);
+
+function endWave(g: Game, wave: number) {
+  const cap = Math.floor(bounty(g, wave) * RULES.creepsPerWave * RULES.interestCapOfBounty);
   g.lastInterest = Math.min(Math.floor(g.gold * interestRate(g)), cap);
   g.gold += g.lastInterest;
+  g.open.splice(g.open.indexOf(wave), 1);
+  g.creeps = g.creeps.filter((c) => !c.decoy || c.wave !== wave);
+  if (g.open.length) return;
   g.zones = [];
   g.towers = g.towers.filter((t) => !t.ghost);
-  g.creeps = g.creeps.filter((c) => !c.decoy);
   if (g.wave >= totalWaves(g)) { g.phase = 'won'; return; }
-  g.phase = g.wave % RULES.pickEvery === 0 ? 'pick' : 'prep';
+  g.phase = !g.config.race && g.wave % RULES.pickEvery === 0 ? 'pick' : 'prep';
   g.wave++;
   if (g.phase === 'pick' && g.config.randomElements) summon(g);
 }
@@ -359,7 +390,7 @@ const shredKept = (points: number) => grow(1, RULES.armorFactor, Math.floor(poin
  */
 function hurt(g: Game, c: Creep, amount: number, attack: Attack, share: number, by: number, line: string) {
   if (c.hp <= 0 || c.immune > g.ticks) return 0;
-  const armor = c.boss ?? armorOf(g);
+  const armor = c.boss ?? armorOf(g, c.wave);
   // Armour shred and damage amplifiers do not multiply each other: the stronger one counts.
   const shred = on(g, c.shred), amp = on(g, c.amp);
   const extra = Math.max(amp?.amount ?? 0, shred ? 1 - shredKept(shred.amount) : 0);
@@ -602,7 +633,7 @@ function traits(g: Game) {
     // a creep that has been hit leaves a fake copy behind, which draws fire
     if (c.trait === 'decoy' && c.timer >= TRAITS.decoyEvery && c.hp < c.maxHp) {
       c.timer = 0;
-      const copy = newCreep(g, c.hp, c.dist);
+      const copy = newCreep(g, c.hp, c.dist, c.wave);
       copy.decoy = g.ticks + ticksFor(TRAITS.decoyFor);
       born.push(copy);
     }
@@ -633,10 +664,10 @@ function deaths(g: Game) {
       if (c.trait === 'heal') for (const v of around(g, p, TRAITS.healRange)) v.hp = Math.min(v.maxHp, v.hp + v.maxHp * TRAITS.healPart);
       if (c.boss) { g.levels[c.boss]++; continue; }
       const s = killer && TOWERS[killer.id].skill;
-      g.goldPart += bounty(g) * (s?.t === 'bounty' ? s.extra : 0);
+      g.goldPart += bounty(g, c.wave) * (s?.t === 'bounty' ? s.extra : 0);
       const extra = Math.floor(g.goldPart);
       g.goldPart -= extra;
-      g.gold += bounty(g) + extra;
+      g.gold += bounty(g, c.wave) + extra;
       if (s?.t === 'lives' && killer && ++killer.count % s.every === 0) g.lives++;
     }
   }
@@ -652,8 +683,8 @@ export function step(g: Game) {
   const fighting = g.phase === 'wave';
   if (fighting) g.spawnTimer -= dt;
   if (fighting && g.toSpawn > 0 && g.spawnTimer <= 0) {
-    const c = newCreep(g, creepHp(g));
-    c.trait = waveOf(g).trait;
+    const c = newCreep(g, creepHp(g, g.spawning), 0, g.spawning);
+    c.trait = waveOf(g, g.spawning).trait;
     // creeps do not all use their trick at the same moment
     if (c.trait === 'shield') c.timer = random(g) * TRAITS.shieldEvery;
     if (c.trait === 'decoy') c.timer = random(g) * TRAITS.decoyEvery;
@@ -661,6 +692,7 @@ export function step(g: Game) {
     g.toSpawn--;
     g.spawnTimer += RULES.spawnGap;
   }
+  if (fighting && g.toSpawn === 0 && g.queued.length) spawn(g, g.queued.shift()!);
   for (const c of g.creeps) {
     const slow = on(g, c.slow)?.amount ?? 0;
     c.dist += (RULES.creepSpeed / UNITS_PER_CELL) * dt * (1 - slow) * (c.fast > g.ticks ? TRAITS.fastBoost : 1);
@@ -686,5 +718,9 @@ export function step(g: Game) {
   }
   g.creeps = left;
   if (g.lives <= 0) { g.lives = 0; g.phase = 'lost'; return; }
-  if (fighting && g.toSpawn === 0 && !g.creeps.some((c) => !c.boss && !c.decoy)) endWave(g);
+  if (!fighting) return;
+  for (const w of [...g.open]) {
+    const coming = (g.toSpawn > 0 && g.spawning === w) || g.queued.includes(w);
+    if (!coming && !g.creeps.some((c) => c.wave === w && !c.boss && !c.decoy)) endWave(g, w);
+  }
 }

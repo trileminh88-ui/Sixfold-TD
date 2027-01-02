@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as E from '../src/engine.ts';
+
+const race = () => E.createGame({ seed: 11, race: true, randomElements: true, randomWaves: true });
+const run = (g: E.Game, ticks: number) => { for (let i = 0; i < ticks && E.active(g); i++) E.step(g); };
+
+test('a called wave overlaps the one still on the board, and each keeps its own numbers', () => {
+  const g = race();
+  g.lives = 1000;
+  E.apply(g, { t: 'start' });
+  run(g, 100);
+  assert.equal(E.apply(g, { t: 'start' }), true);
+  assert.deepEqual([g.wave, g.open, g.queued], [2, [1, 2], [2]]);
+  run(g, 900);
+  assert.deepEqual(new Set(g.creeps.map((c) => c.wave)), new Set([1, 2]));
+  assert.equal(E.clearedWaves(g), 0);
+  run(g, 100_000);
+  assert.equal(g.phase, 'prep');
+  assert.equal(E.clearedWaves(g), 2);
+});
+
+test('everyone gets the same roll after wave 5 however their fights went, and the log replays', () => {
+  const games = [race(), race()];
+  for (const [i, g] of games.entries()) {
+    g.lives = 10_000;
+    for (let w = 1; w <= 6; w++) {
+      E.apply(g, { t: 'start' });
+      run(g, i ? 200 : 60_000);
+    }
+  }
+  assert.equal(games[0].lastSummon, games[1].lastSummon);
+  assert.notEqual(games[0].lastSummon, null);
+  const g = race();
+  E.apply(g, { t: 'start' });
+  run(g, 150);
+  E.apply(g, { t: 'start' });
+  run(g, 300);
+  assert.equal(E.fingerprint(E.replay(g.config, g.log, g.ticks)), E.fingerprint(g));
+});
+
+test('solo games still refuse a second wave while one is running', () => {
+  const g = E.createGame({ seed: 1 });
+  E.apply(g, { t: 'start' });
+  assert.equal(E.apply(g, { t: 'start' }), false);
+});

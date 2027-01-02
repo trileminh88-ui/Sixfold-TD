@@ -7,8 +7,8 @@ export const BREAK_MS = 30_000; // after every 5th wave
 export const COUNTDOWN_MS = { easy: 20_000, normal: 15_000, hard: 10_000 } as const;
 
 export type Difficulty = keyof typeof COUNTDOWN_MS;
-export interface Settings { difficulty: Difficulty; leak: 'remove' | 'loop'; length: 'quick' | 'standard' }
-export const WAVES = { quick: 20, standard: 60 } as const;
+export interface Settings { difficulty: Difficulty; leak: 'remove' | 'loop'; length: 'quick' | 'full' }
+export const WAVES = { quick: 20, full: 60 } as const;
 
 export interface Player {
   id: number; token: string; name: string; ready: boolean;

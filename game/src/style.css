@@ -134,3 +134,16 @@ button.wide { min-height: 52px; }
 .singles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
 .singles > div { display: flex; flex-direction: column; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 5px 2px; font-size: 12px; line-height: 15px; text-align: center; }
 .singles img.art, .singles .badge { width: 40px; height: 40px; object-fit: contain; }
+
+/* Multiplayer, first pass: to be moved into the design system */
+.page label { display: block; font-size: 13px; color: var(--dim); margin-bottom: 8px; }
+.page input { display: block; width: 100%; min-height: 44px; margin-top: 3px; padding: 4px 10px; font: inherit; font-size: 16px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 4px; }
+.page .code { font-size: 32px; line-height: 40px; letter-spacing: .15em; color: var(--gold); font-weight: 700; user-select: all; }
+.board { list-style: none; margin: 0 0 10px; padding: 0; }
+.board li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; margin-bottom: 4px; }
+.board li.me-row { border-color: var(--gold); }
+.err { color: var(--low); }
+.rivals { display: flex; gap: 4px; max-width: calc(100vw - 12px); overflow-x: auto; }
+.rivals > span { flex: none; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 2px 7px; font-size: 12px; line-height: 15px; white-space: nowrap; display: flex; flex-direction: column; justify-content: center; }
+.rivals small { font-size: 11px; line-height: 13px; }
+.rivals .out { opacity: .5; }

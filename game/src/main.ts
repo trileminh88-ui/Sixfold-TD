@@ -2,6 +2,7 @@
 // Browser front end: draws the engine state and turns taps into commands. Art here is temporary.
 import { CYCLE, DIFFICULTY, ELEMENTS, ELEMENT_INFO, LENGTHS, RULES, TRAIT_INFO, type Armor, type Attack, type Difficulty, type Element, type LeakRule, type Length, type Trait } from './data.ts';
 import * as E from './engine.ts';
+import * as MP from './race.ts';
 import { TOWERS, UPGRADES, upgradePrice } from './towers.ts';
 import { drawAura, drawCreeps, drawMotes, drawPosed, drawShots, drawUpgrade, resetAnim, seeAttack, upgradeHop } from './anim.ts';
 import { ambience, play, setSound, soundOn, unlock } from './sound.ts';
@@ -174,7 +175,11 @@ function dockHtml(g: E.Game) {
   const main = g.phase === 'prep'
     ? `<button data-act="start" class="go">${T('Gọi đợt', 'Call wave')} ${g.wave}${remind ? `<small>${T(`còn ${g.gold} vàng`, `${g.gold} gold left`)}</small>` : ''}</button>`
     : `<span class="left">${T('Đợt', 'Wave')} ${g.wave}<small>${T('còn', 'left')} ${g.toSpawn + g.creeps.filter((c) => !c.boss && !c.decoy).length} ${T('quái', 'creeps')}</small></span>`;
-  return `${calls}<div class="ctl"><button class="icon" data-act="pause" aria-label="${T('Tạm dừng', 'Pause')}" aria-pressed="${paused}">${paused ? '▶' : '❚❚'}</button><button class="icon" data-act="speed" aria-label="${T('Tốc độ', 'Speed')}">${speed}×</button>${main}<button data-act="build" class="build" aria-pressed="${building}">${T('Xây', 'Build')}</button></div>`;
+  const wait = g.config.race ? MP.countdown(g) : 0;
+  const next = !g.config.race ? `<button class="icon" data-act="pause" aria-label="${T('Tạm dừng', 'Pause')}" aria-pressed="${paused}">${paused ? '▶' : '❚❚'}</button><button class="icon" data-act="speed" aria-label="${T('Tốc độ', 'Speed')}">${speed}×</button>${main}`
+    : wait ? `<span class="left">${T('Đợt', 'Wave')} ${MP.race.room!.wave}<small>${T('ra sau', 'in')} ${wait}s</small></span>`
+      : `<span class="left">${T('Đợt', 'Wave')} ${g.wave}<small>${T('còn', 'left')} ${g.toSpawn + g.creeps.filter((c) => !c.boss && !c.decoy).length} ${T('quái', 'creeps')}</small></span>`;
+  return `${g.config.race ? MP.rivalsHtml(T) : ''}${calls}<div class="ctl">${next}<button data-act="build" class="build" aria-pressed="${building}">${T('Xây', 'Build')}</button></div>`;
 }
 
 function trayHtml(g: E.Game) {
@@ -263,6 +268,12 @@ function sheetHtml(g: E.Game) {
 function screenHtml() {
   const g = game;
   const group = (label: string, body: string) => `<p>${label}</p><div class="row">${body}</div>`;
+  if (MP.race.open && (!g || !MP.inRace())) {
+    return MP.lobbyHtml(T, btn, {
+      lengths: (Object.keys(LENGTHS) as Length[]).map((l) => [l, LENGTHS[l][lang]]),
+      difficulties: (Object.keys(DIFFICULTY) as Difficulty[]).map((d) => [d, DIFFICULTY[d][lang]]),
+    });
+  }
   if (!g) {
     return `<div class="page"><h1>Sixfold TD</h1><div class="row">${langButtons()}</div><div class="row">${soundButtons()}</div>
       ${group(T('Độ dài', 'Length'), (Object.keys(LENGTHS) as Length[]).map((l) => btn(`len:${l}`, LENGTHS[l][lang], { on: l === setup.length })).join(''))}
@@ -270,7 +281,10 @@ function screenHtml() {
       ${group(T('Quái đi hết đường thì mất 1 mạng và…', 'A creep that gets through costs 1 life and…'), btn('leak:remove', T('biến mất', 'is gone'), { on: setup.leak === 'remove' }) + btn('leak:loop', T('đi lại từ đầu', 'walks again'), { on: setup.leak === 'loop' }))}
       ${group(T('Nguyên tố', 'Elements'), btn('el:random', T('ngẫu nhiên', 'random'), { on: setup.randomElements }) + btn('el:pick', T('tự chọn', 'pick'), { on: !setup.randomElements }))}
       ${group(T('Thứ tự đợt', 'Wave order'), btn('order:random', T('ngẫu nhiên', 'random'), { on: setup.randomWaves }) + btn('order:fixed', T('cố định', 'fixed'), { on: !setup.randomWaves }))}
-      <div class="row">${btn('new', T('Bắt đầu', 'Start'), { cls: 'go wide' })}</div></div>`;
+      <div class="row">${btn('new', T('Chơi đơn', 'Play solo'), { cls: 'go wide' })}</div><div class="row">${btn('mp:open', T('Chơi nhiều người', 'Multiplayer'), { cls: 'wide' })}</div></div>`;
+  }
+  if (MP.inRace() && (g.phase === 'won' || g.phase === 'lost')) {
+    return `<div class="page">${MP.resultHtml(T)}<div class="row">${btn('menu', T('Rời phòng', 'Leave room'), { cls: 'go wide' })}</div></div>`;
   }
   if (g.phase === 'won' || g.phase === 'lost') {
     return `<div class="page"><h1>${g.phase === 'won' ? T('Thắng!', 'Victory!') : T('Thua', 'Defeat')}</h1><p>${T('Đợt', 'Wave')} ${g.wave}/${E.totalWaves(g)}, ${T('còn', 'with')} ${g.lives} ${T('mạng', 'lives')}.</p><div class="row">${btn('menu', T('Ván mới', 'New game'), { cls: 'go wide' })}</div></div>`;
@@ -315,8 +329,19 @@ app.addEventListener('click', (ev) => {
   else if (act === 'new') { game = E.createGame({ ...setup, seed: Math.floor(Math.random() * 2 ** 31) }); reset(); }
   else if (act === 'menu') {
     if (g && (g.phase === 'prep' || g.phase === 'wave') && !quitAsked) quitAsked = true;
-    else { game = null; reset(); }
-  } else if (act === 'speed') speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;
+    else { if (MP.inRace()) { MP.quit(); MP.race.open = false; } game = null; reset(); }
+  } else if (act === 'mp') {
+    if (arg === 'open') MP.race.open = true;
+    else if (arg === 'back') { MP.quit(); MP.race.open = false; }
+    else if (arg === 'leave') MP.quit();
+    else if (arg === 'create') void MP.create();
+    else if (arg === 'join') MP.enter();
+    else if (arg === 'start') MP.start();
+    else if (arg === 'ready') MP.ready(!MP.race.room?.players.find((p) => p.id === MP.race.you)?.ready);
+  } else if (act === 'mplen') MP.configure({ length: arg as Length });
+  else if (act === 'mpdiff') MP.configure({ difficulty: arg as Difficulty });
+  else if (act === 'mpleak') MP.configure({ leak: arg as LeakRule });
+  else if (act === 'mpnone') return; else if (act === 'speed') speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;
   else if (act === 'pause') paused = !paused;
   else if (act === 'help') { help = !help; info = null; deselect(); }
   else if (act === 'tab') helpTab = arg as typeof helpTab;
@@ -348,6 +373,13 @@ app.addEventListener('click', (ev) => {
   }
   else if (selected !== null && act === 'reload') E.apply(g, { t: 'reload', uid: selected });
 });
+
+app.addEventListener('input', (ev) => {
+  const el = ev.target as HTMLInputElement;
+  if (el.dataset.field === 'name') MP.setName(el.value);
+  else if (el.dataset.field === 'code') MP.race.code = el.value.toUpperCase();
+});
+MP.begin((g) => { game = g; speed = 1; reset(); });
 
 function reset() {
   deselect();
@@ -596,8 +628,8 @@ function draw() {
   }
   // back rows first, so a tall figure overlaps the row behind it
   for (const t of [...game.towers].sort((a, b) => a.y - b.y)) drawTower(t, cell);
-  const armor = E.armorOf(game), trait = E.waveOf(game).trait;
   const views = game.creeps.map((c) => {
+    const armor = E.armorOf(game!, c.wave);
     const p = E.pointAt(c.dist);
     return { uid: c.uid, key: c.boss ? (c.boss === 'W' ? 'B' : 'B' + c.boss) : armor === 'C' ? 'X' : armor, x: p.x, y: p.y, dist: c.dist, hp: c.hp, maxHp: c.maxHp, right: E.pointAt(c.dist + 0.05).x > p.x + 0.001, alpha: c.decoy ? 0.45 : 1 };
   });
@@ -611,6 +643,7 @@ function draw() {
       ctx.arc(p.x * cell, p.y * cell, cell * (c.boss ? 1.3 : 0.7), 0, Math.PI * 2);
       ctx.stroke();
     }
+    const trait = E.waveOf(game, c.wave).trait;
     if (!c.boss && trait && TRAIT_MARK[trait]) {
       ctx.font = `700 ${cell * 0.5}px system-ui`;
       ctx.lineWidth = 3;
@@ -685,12 +718,14 @@ addEventListener('keydown', unlock);
 addEventListener('click', unlock);
 
 function frame(now: number) {
-  bank += Math.min((now - last) / 1000, 0.25); // a hidden tab does not fast-forward
+  // a hidden tab does not fast-forward a solo game, but a race goes on without its player
+  bank += Math.min((now - last) / 1000, game?.config.race ? 120 : 0.25);
   last = now;
   while (bank >= RULES.tick) {
-    if (game && !paused) for (let i = 0; i < speed; i++) E.step(game);
+    if (game && (!paused || game.config.race)) for (let i = 0; i < (game.config.race ? 1 : speed); i++) E.step(game);
     bank -= RULES.tick;
   }
+  MP.tick(game, now);
   document.documentElement.lang = lang;
   if (game && game.phase !== 'prep' && game.phase !== 'wave') { drag = null; armed = null; help = false; info = null; deselect(); }
   if (game && (game.phase === 'prep' || game.phase === 'wave')) notices(game, now);
@@ -705,6 +740,11 @@ function frame(now: number) {
   show(ui.dock, inMatch && game!.phase !== 'pick' && (!open || open.classList.contains('note') || open.classList.contains('tray') || open.classList.contains('bar')) ? dockHtml(game!) : '');
   ui.dock.style.bottom = open ? `${ui.sheet.offsetHeight + 8}px` : '';
   show(ui.screen, screen);
+  // typed text survives a redraw of the screen
+  for (const el of ui.screen.querySelectorAll<HTMLInputElement>('input[data-field]')) {
+    const v = el.dataset.field === 'name' ? MP.race.name : MP.race.code;
+    if (el !== document.activeElement && el.value !== v) el.value = v;
+  }
   listen(game);
   draw();
   requestAnimationFrame(frame);
