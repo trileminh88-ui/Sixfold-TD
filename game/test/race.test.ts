@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../src/engine.ts';
 
-const race = () => E.createGame({ seed: 11, race: true, randomElements: true, randomWaves: true });
+const race = (player = 1) => E.createGame({ seed: 11, player, race: true, randomElements: true, randomWaves: true });
 const run = (g: E.Game, ticks: number) => { for (let i = 0; i < ticks && E.active(g); i++) E.step(g); };
 
 test('a called wave overlaps the one still on the board, and each keeps its own numbers', () => {
@@ -20,7 +20,7 @@ test('a called wave overlaps the one still on the board, and each keeps its own 
   assert.equal(E.clearedWaves(g), 2);
 });
 
-test('everyone gets the same roll after wave 5 however their fights went, and the log replays', () => {
+test('a roll depends on the seat, not on how the fight went; waves are shared; the log replays', () => {
   const games = [race(), race()];
   for (const [i, g] of games.entries()) {
     g.lives = 10_000;
@@ -31,6 +31,15 @@ test('everyone gets the same roll after wave 5 however their fights went, and th
   }
   assert.equal(games[0].lastSummon, games[1].lastSummon);
   assert.notEqual(games[0].lastSummon, null);
+  // eight seats do not all draw the same thing, and all meet the same waves
+  const seats = Array.from({ length: 8 }, (_, i) => {
+    const s = race(i + 1);
+    s.lives = 10_000;
+    for (let w = 1; w <= 6; w++) { E.apply(s, { t: 'start' }); run(s, 60_000); }
+    return s;
+  });
+  assert.ok(new Set(seats.map((s) => s.lastSummon)).size > 1);
+  assert.equal(new Set(seats.map((s) => JSON.stringify(s.waves))).size, 1);
   const g = race();
   E.apply(g, { t: 'start' });
   run(g, 150);

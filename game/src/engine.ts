@@ -69,7 +69,7 @@ export type Zone =
   | { t: 'tornado'; by: number; x: number; y: number; radius: number; dps: number; slow: number; attack: Attack; share: number; until: number };
 export interface Fx { kind: 'shot' | 'line' | 'ring'; x1: number; y1: number; x2: number; y2: number; r: number; attack: Attack; until: number }
 
-export interface Config { difficulty: Difficulty; leak: LeakRule; length: Length; randomElements: boolean; randomWaves: boolean; seed: number; race?: boolean }
+export interface Config { difficulty: Difficulty; leak: LeakRule; length: Length; randomElements: boolean; randomWaves: boolean; seed: number; race?: boolean; player?: number }
 export type Command =
   | { t: 'build'; x: number; y: number; id: string }
   | { t: 'upgrade'; uid: number; id: string }
@@ -263,8 +263,8 @@ function call(g: Game, x: Element): boolean {
   return true;
 }
 
-/** In a race the roll depends only on the room's seed and the wave, so everyone gets the same one. */
-const raceRoll = (g: Game) => random({ rng: (g.config.seed ^ Math.imul(g.wave, 0x9e3779b1)) | 0 } as Game);
+/** In a race each player rolls their own, from the room's seed, their seat and the wave, so others can check it. */
+const raceRoll = (g: Game) => random({ rng: (g.config.seed ^ Math.imul(g.wave, 0x9e3779b1) ^ Math.imul(g.config.player ?? 0, 0x85ebca6b)) | 0 } as Game);
 
 /** Random mode: the pick is rolled for the player. */
 function summon(g: Game, roll?: number) {

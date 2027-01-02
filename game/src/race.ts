@@ -61,7 +61,7 @@ function receive(code: string, m: any) {
   else if (m.t === 'refused') { race.error = m.why; race.busy = false; race.room = null; const old = ws; ws = null; old?.close(); }
   else if (m.t === 'begin') {
     const s = m.settings as Settings;
-    game = E.createGame({ ...s, seed: m.seed, randomElements: true, randomWaves: true, race: true });
+    game = E.createGame({ ...s, seed: m.seed, randomElements: true, randomWaves: true, race: true, player: race.you });
     sent = 0;
     onBegin(game);
   } else if (m.t === 'room') {
