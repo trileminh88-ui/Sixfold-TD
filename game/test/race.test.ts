@@ -53,3 +53,24 @@ test('solo games still refuse a second wave while one is running', () => {
   E.apply(g, { t: 'start' });
   assert.equal(E.apply(g, { t: 'start' }), false);
 });
+
+test('a watcher who gets the log in pieces sees the same board', () => {
+  const g = race();
+  g.lives = 10_000;
+  g.gold = 500;
+  const w = race();
+  w.lives = 10_000;
+  w.gold = 500;
+  let next = 0, cell = 0;
+  const free = Array.from({ length: E.COLS * E.ROWS }, (_, i) => [i % E.COLS, Math.floor(i / E.COLS)]).filter(([x, y]) => E.canBuildOn(x, y));
+  for (let second = 0; second < 300; second++) {
+    if (second % 40 === 0) E.apply(g, { t: 'start' });
+    if (second % 25 === 3) E.apply(g, { t: 'build', x: free[cell][0], y: free[cell++][1], id: 'arrow1' });
+    const seen = g.log.length, ticks = g.ticks;
+    next = E.follow(w, g.log.slice(0, seen), next, ticks);
+    run(g, 30);
+  }
+  next = E.follow(w, g.log, next, g.ticks);
+  assert.equal(next, g.log.length);
+  assert.equal(E.fingerprint(w), E.fingerprint(g));
+});

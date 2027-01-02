@@ -3,6 +3,6 @@
   "compatibility_date": "2026-12-31",
   "main": "./server/worker.ts",
   "assets": { "directory": "./dist" },
-  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "RaceRoom" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RaceRoom"] }]
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "RaceRoom" }, { "name": "LOBBY", "class_name": "Lobby" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RaceRoom"] }, { "tag": "v2", "new_sqlite_classes": ["Lobby"] }]
 }

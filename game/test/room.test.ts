@@ -50,3 +50,37 @@ test('rejoin inside two minutes, out after; ranking by survival, lives, gold', (
   assert.equal(r.phase, 'done');
   assert.ok(!JSON.stringify(R.view(r, 0)).includes('tok-'));
 });
+
+test('only the host removes a player, only in the lobby, and they stay out', () => {
+  const r = R.newRoom('ABCDE');
+  const a = R.join(r, 'A', null, 'tok-a', 0) as R.Player, b = R.join(r, 'B', null, 'tok-b', 0) as R.Player;
+  assert.equal(R.kick(r, b.id, a.id), false);
+  assert.equal(R.kick(r, a.id, a.id), false);
+  assert.equal(R.kick(r, a.id, b.id), true);
+  assert.equal(r.players.length, 1);
+  assert.equal(R.join(r, 'B', 'tok-b', 'x', 0), 'kicked');
+  const started = race();
+  assert.equal(R.kick(started.r, started.a.id, started.b.id), false);
+});
+
+test('settings chosen at creation: seat limit and the lobby line', () => {
+  const r = R.newRoom('ABCDE');
+  R.configure(r, r.host, { maxPlayers: 2, public: true, elements: 'same', order: 'fixed' });
+  assert.equal(R.listing(r), null, 'nobody there yet');
+  const a = seat(r, 'Tri');
+  seat(r, 'An');
+  assert.equal(R.join(r, 'Lan', null, 'x', 0), 'full');
+  assert.deepEqual([R.listing(r)?.host, R.listing(r)?.count, R.listing(r)?.max, R.listing(r)?.live], ['Tri', 2, 2, false]);
+  R.configure(r, a.id, { public: false });
+  assert.equal(R.listing(r), null);
+});
+
+test('command log: appended once, gaps reported, junk stripped', () => {
+  const log: R.Entry[] = [];
+  const e = (tick: number) => ({ tick, cmd: { t: 'start', evil: 'x' } });
+  assert.equal(R.appendLog(log, 0, [e(1), e(2)])!.length, 2);
+  assert.equal(R.appendLog(log, 1, [e(2), e(3)])!.length, 1, 'only the new part');
+  assert.equal(R.appendLog(log, 9, [e(9)]), null);
+  assert.deepEqual(log.map((x) => x.tick), [1, 2, 3]);
+  assert.deepEqual(log[0].cmd, { t: 'start' });
+});

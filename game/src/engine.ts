@@ -351,6 +351,17 @@ export function replay(config: Config, log: Game['log'], until = 0): Game {
   return g;
 }
 
+/** Plays a growing log forward for someone watching: never past `until`, so a command still on its way fits in. */
+export function follow(g: Game, log: Game['log'], next: number, until: number): number {
+  for (;;) {
+    const e = log[next], due = !!e && e.tick <= until;
+    while (g.ticks < (due ? e.tick : until) && active(g)) step(g);
+    if (!due) return next;
+    try { apply(g, e.cmd); } catch { /* a broken entry must not stop the picture */ }
+    next++;
+  }
+}
+
 /** Short fingerprint of everything that matters, for comparing two devices. */
 export function fingerprint(g: Game): string {
   const text = JSON.stringify([g.ticks, g.wave, g.phase, g.gold, g.lives, g.rng, g.levels, g.towers.map((t) => [t.id, t.x, t.y]), g.creeps.map((c) => [c.uid, Math.round(c.hp), Math.round(c.dist * 1000)])]);

@@ -142,7 +142,7 @@ function topHtml(g: E.Game) {
   const rest = `<div class="strip"><button data-act="info:now" class="now" style="border-color:${colorOf(w.armor)}"><span>${armorTag(w.armor)} ⓘ</span><span class="dmg">${damageLine(w.armor)}</span>${w.trait ? `<span class="trait">${TRAIT_INFO[w.trait][lang]}</span>` : ''}</button>
     ${next ? `<button data-act="info:next" class="next"><small>${T('Tiếp', 'Next')} ${g.wave + 1}</small>${armorTag(next.armor)}<span>${next.trait ? TRAIT_INFO[next.trait][lang] : ''}</span></button>` : ''}</div>
     ${info && (info === 'now' || next) ? infoHtml(g, g.wave + (info === 'next' ? 1 : 0)) : toast ? `<div class="card toast"><h3>${toast.title}</h3><p>${toast.text}</p></div>` : ''}`;
-  return isWide() ? `${chips}<div class="head">${own}${rest}${noteHtml()}</div>` : chips + rest + noteHtml();
+  return isWide() ? `${chips}<div class="side-head">${own}${rest}${noteHtml()}</div>` : chips + rest + noteHtml();
 }
 
 /** Notices that appear by themselves for a few seconds; the game keeps running. */
@@ -270,12 +270,23 @@ function sheetHtml(g: E.Game) {
   return help ? helpHtml(g) : tower ? towerHtml(g, tower) : building ? trayHtml(g) : '';
 }
 
+/** The strip over a watched board. */
+function watchTopHtml(g: E.Game) {
+  const w = E.waveOf(g);
+  return `<div class="strip watching"><div class="card"><b>${T('Đợt', 'Wave')} ${g.wave}/${E.totalWaves(g)}</b><small>${armorTag(w.armor)}</small></div><div class="card"><b>${T('Sân của', 'Board of')} ${MP.watchedName()}</b><small>♥ ${g.lives} · ${g.gold} ${T('vàng', 'gold')}</small></div></div>`;
+}
+
 /** Start, element pick and end screens. */
 function screenHtml() {
   const g = game;
   const group = (label: string, body: string) => `<p>${label}</p><div class="row">${body}</div>`;
-  if (MP.race.open && (!g || !MP.inRace())) {
+  if (MP.race.watcher && MP.race.room) {
+    return MP.race.room.phase === 'done' ? `<div class="page">${MP.resultHtml(T)}<div class="row">${btn('mp:leave', T('Về sảnh', 'Back to lobby'), { cls: 'go wide' })}</div></div>` : '';
+  }
+  if (MP.spectating()) return '';
+  if (!MP.inRace() && (MP.race.room || (!g && MP.race.screen !== 'solo'))) {
     return MP.lobbyHtml(T, btn, {
+      lang,
       lengths: (Object.keys(LENGTHS) as Length[]).map((l) => [l, LENGTHS[l][lang]]),
       difficulties: (Object.keys(DIFFICULTY) as Difficulty[]).map((d) => [d, DIFFICULTY[d][lang]]),
     });
@@ -287,10 +298,12 @@ function screenHtml() {
       ${group(T('Quái đi hết đường thì mất 1 mạng và…', 'A creep that gets through costs 1 life and…'), btn('leak:remove', T('biến mất', 'is gone'), { on: setup.leak === 'remove' }) + btn('leak:loop', T('đi lại từ đầu', 'walks again'), { on: setup.leak === 'loop' }))}
       ${group(T('Nguyên tố', 'Elements'), btn('el:random', T('ngẫu nhiên', 'random'), { on: setup.randomElements }) + btn('el:pick', T('tự chọn', 'pick'), { on: !setup.randomElements }))}
       ${group(T('Thứ tự đợt', 'Wave order'), btn('order:random', T('ngẫu nhiên', 'random'), { on: setup.randomWaves }) + btn('order:fixed', T('cố định', 'fixed'), { on: !setup.randomWaves }))}
-      <div class="row">${btn('new', T('Chơi đơn', 'Play solo'), { cls: 'go wide' })}</div><div class="row">${btn('mp:open', T('Chơi nhiều người', 'Multiplayer'), { cls: 'wide' })}</div></div>`;
+      <div class="row">${btn('new', T('Chơi đơn', 'Play solo'), { cls: 'go wide' })}</div><div class="row">${btn('mp:home', T('Quay lại', 'Back'), { cls: 'wide' })}</div></div>`;
   }
   if (MP.inRace() && (g.phase === 'won' || g.phase === 'lost')) {
-    return `<div class="page">${MP.resultHtml(T)}<div class="row">${btn('menu', T('Rời phòng', 'Leave room'), { cls: 'go wide' })}</div></div>`;
+    const others = MP.race.room!.players.find((p) => p.id !== MP.race.you && !p.out);
+    const see = MP.race.room!.phase === 'race' && others ? btn(`mpsee:${others.id}`, T('Xem trận', 'Watch'), { cls: 'wide' }) : '';
+    return `<div class="page">${MP.resultHtml(T)}<div class="row">${see}</div><div class="row">${btn('menu', T('Rời phòng', 'Leave room'), { cls: 'go wide' })}</div></div>`;
   }
   if (g.phase === 'won' || g.phase === 'lost') {
     return `<div class="page"><h1>${g.phase === 'won' ? T('Thắng!', 'Victory!') : T('Thua', 'Defeat')}</h1><p>${T('Đợt', 'Wave')} ${g.wave}/${E.totalWaves(g)}, ${T('còn', 'with')} ${g.lives} ${T('mạng', 'lives')}.</p><div class="row">${btn('menu', T('Ván mới', 'New game'), { cls: 'go wide' })}</div></div>`;
@@ -335,18 +348,33 @@ app.addEventListener('click', (ev) => {
   else if (act === 'new') { game = E.createGame({ ...setup, seed: Math.floor(Math.random() * 2 ** 31) }); reset(); }
   else if (act === 'menu') {
     if (g && (g.phase === 'prep' || g.phase === 'wave') && !quitAsked) quitAsked = true;
-    else { if (MP.inRace()) { MP.quit(); MP.race.open = false; } game = null; reset(); }
+    else { if (MP.inRace()) { MP.quit(); MP.race.screen = 'lobby'; } game = null; reset(); }
   } else if (act === 'mp') {
-    if (arg === 'open') MP.race.open = true;
-    else if (arg === 'back') { MP.quit(); MP.race.open = false; }
-    else if (arg === 'leave') MP.quit();
+    const mp = MP.race;
+    if (arg === 'sign') MP.sign();
+    else if (arg === 'solo') mp.screen = 'solo';
+    else if (arg === 'home' || arg === 'rename') { mp.screen = 'entry'; mp.code = ''; mp.error = ''; }
+    else if (arg === 'lobby') { mp.screen = 'lobby'; mp.error = ''; }
+    else if (arg === 'new') { mp.screen = 'create'; mp.error = ''; }
+    else if (arg === 'leave') { MP.quit(); mp.screen = 'lobby'; mp.code = ''; }
     else if (arg === 'create') void MP.create();
     else if (arg === 'join') MP.enter();
+    else if (arg === 'copy') void MP.copyLink();
     else if (arg === 'start') MP.start();
-    else if (arg === 'ready') MP.ready(!MP.race.room?.players.find((p) => p.id === MP.race.you)?.ready);
-  } else if (act === 'mplen') MP.configure({ length: arg as Length });
-  else if (act === 'mpdiff') MP.configure({ difficulty: arg as Difficulty });
-  else if (act === 'mpleak') MP.configure({ leak: arg as LeakRule });
+    else if (arg === 'ready') MP.ready(!mp.room?.players.find((p) => p.id === mp.you)?.ready);
+    else if (arg === 'open') mp.openOnly = !mp.openOnly;
+    else if (arg === 'prev') mp.page--;
+    else if (arg === 'next') mp.page++;
+  } else if (act === 'mpkick') MP.kick(Number(arg));
+  else if (act === 'mpwatch') MP.watch(arg);
+  else if (act === 'mpsee') { MP.look(Number(arg)); armed = null; drag = null; building = false; help = false; info = null; deselect(); }
+  else if (act === 'mpgo') { MP.race.code = arg; MP.enter(); }
+  else if (act === 'mptab') { MP.race.tab = arg as 'waiting' | 'live'; MP.race.page = 0; }
+  else if (act === 'mplevel') { MP.race.level = arg as typeof MP.race.level; MP.race.page = 0; }
+  else if (act === 'mpset') {
+    const [key, value] = arg.split('=');
+    Object.assign(MP.race.draft, { [key]: key === 'maxPlayers' ? Number(value) : key === 'public' ? value === 'true' : value });
+  }
   else if (act === 'mpnone') return; else if (act === 'speed') speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;
   else if (act === 'pause') paused = !paused;
   else if (act === 'help') { help = !help; info = null; deselect(); }
@@ -440,7 +468,7 @@ ui.sheet.addEventListener('pointerdown', (ev) => {
 });
 
 canvas.addEventListener('pointerdown', (ev) => {
-  if (!game || drag || (game.phase !== 'prep' && game.phase !== 'wave')) return;
+  if (MP.spectating() || !game || drag || (game.phase !== 'prep' && game.phase !== 'wave')) return;
   if (moving && selected !== null) {
     const to = cellAt(ev, false);
     if (to && E.apply(game, { t: 'move', uid: selected, ...to })) { moving = false; return; }
@@ -582,7 +610,7 @@ const TRAIT_MARK: Record<Trait, string> = { revive: '+', shield: '', fast: '»',
 
 // Held sideways (tablet, desktop): the map on the left, a side column for the tray and sheets.
 const wideScreen = matchMedia('(orientation: landscape) and (min-width: 900px) and (min-height: 600px)');
-const isWide = () => wideScreen.matches && !!game && game.phase !== 'won' && game.phase !== 'lost';
+const isWide = () => wideScreen.matches && !MP.spectating() && !!game && game.phase !== 'won' && game.phase !== 'lost';
 
 /** Places the columns of the wide layout and returns the width of the map. */
 function columns(room: number) {
@@ -594,7 +622,7 @@ function columns(room: number) {
   const mapX = x + (side ? side + gap : 0);
   const set = (name: string, px: number) => app.style.setProperty(name, `${px}px`);
   set('--side-x', x); set('--side-w', side); set('--map-x', mapX); set('--map-w', w); set('--panel-x', mapX + w + gap); set('--panel-w', panel);
-  set('--head-h', (ui.top.querySelector('.head')?.getBoundingClientRect().bottom ?? 0) + 6);
+  set('--head-h', (ui.top.querySelector('.side-head')?.getBoundingClientRect().bottom ?? 0) + 6);
   set('--foot-h', (ui.dock.querySelector<HTMLElement>('.foot')?.offsetHeight ?? 0) + 12);
   return { w, mapX };
 }
@@ -604,7 +632,7 @@ function draw() {
   const ratio = window.devicePixelRatio || 1;
   const aside = isWide();
   const top = game && !aside ? ui.top.querySelector('.strip')?.getBoundingClientRect().bottom ?? 0 : 0;
-  const room = app.clientHeight - top - (aside ? 8 : 4);
+  const room = app.clientHeight - top - (aside ? 8 : 4) - (MP.spectating() ? ui.sheet.offsetHeight : 0);
   const cols = aside ? columns(room) : null;
   const w = cols ? cols.w : Math.floor(Math.min(app.clientWidth, (room * E.COLS) / (E.ROWS + SKY_CELLS)));
   const cell = w / E.COLS;
@@ -776,8 +804,10 @@ addEventListener('pointerdown', unlock);
 addEventListener('keydown', unlock);
 addEventListener('click', unlock);
 
+let onScreen: E.Game | null = null;
 function frame(now: number) {
   // a hidden tab does not fast-forward a solo game, but a race goes on without its player
+  const seconds = Math.min((now - last) / 1000, 0.25);
   bank += Math.min((now - last) / 1000, game?.config.race ? 120 : 0.25);
   last = now;
   while (bank >= RULES.tick) {
@@ -790,6 +820,23 @@ function frame(now: number) {
   if (game && (game.phase === 'prep' || game.phase === 'wave')) notices(game, now);
   canvas.style.touchAction = armed || moving ? 'none' : 'manipulation';
   const screen = screenHtml();
+  const watched = MP.board(seconds);
+  if (watched !== onScreen) { resetAnim(); onScreen = watched; }
+  if (watched) {
+    // one's own board keeps running underneath; only the picture changes
+    const own = game;
+    game = watched;
+    app.classList.remove('wide');
+    show(ui.top, watchTopHtml(watched));
+    show(ui.sheet, MP.watchHtml(T));
+    show(ui.dock, '');
+    show(ui.screen, screen);
+    listen(null);
+    draw();
+    game = own;
+    requestAnimationFrame(frame);
+    return;
+  }
   const inMatch = game && game.phase !== 'won' && game.phase !== 'lost';
   show(ui.top, inMatch ? topHtml(game!) : '');
   // The list is not rebuilt under a finger that is dragging from it.
